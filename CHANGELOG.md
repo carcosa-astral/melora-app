@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.3] - 2026-12-05
+
+### Fixed
+- Bringing Melora back from the tray could show a blank or half-drawn window, with only the seek bar and other changing parts painted. It now repaints the whole window.
+
+
 ## [3.0.2] - 2026-11-22
 
 ### Fixed

@@ -149,6 +149,12 @@ fn save_window(ui: &AppWindow, p: &Player) {
     }
 }
 
+/// Brings the window back from the tray, repainted in full.
+fn bring_back(ui: &AppWindow) {
+    window::show(ui.window());
+    ui.set_repaint(ui.get_repaint().wrapping_add(1));
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     // Anything unexpected goes in the log before Melora closes, as 2.x does.
     let default_hook = std::panic::take_hook();
@@ -338,7 +344,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ];
         match actions.into_iter().find(|a| *a as i32 == code) {
             Some(Action::Toggle) if window::is_in_front(ui.window()) => window::hide(ui.window()),
-            Some(Action::Toggle | Action::Show) => window::show(ui.window()),
+            Some(Action::Toggle | Action::Show) => bring_back(&ui),
             Some(Action::PlayPause) => p.toggle_play(&ui),
             Some(Action::Next) => p.next(&ui),
             Some(Action::Previous) => p.previous(&ui),
@@ -664,7 +670,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ticker.start(TimerMode::Repeated, Duration::from_millis(40), move || {
         if let Some(ui) = weak.upgrade() {
             if window::show_requested() {
-                window::show(ui.window());
+                bring_back(&ui);
             }
             p.borrow_mut().tick(&ui);
             if p.borrow().minimize_to_tray

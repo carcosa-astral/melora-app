@@ -18,7 +18,10 @@ export component AppWindow inherits Window {
     preferred-height: 720px;
     min-width: 480px;
     min-height: 320px;
-    background: Theme.background;
+    // Bumped when the window comes back from hiding: it makes the whole window repaint, since
+    // Windows threw the hidden window's picture away and Slint would only redraw what changed.
+    in property <int> repaint;
+    background: repaint >= 0 ? Theme.background : Theme.background;
     default-font-family: "IBM Plex Sans";
     default-font-size: 13px;
 
