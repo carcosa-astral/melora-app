@@ -35,6 +35,12 @@ pub fn is_visible(window: &slint::Window) -> bool {
     hwnd(window).is_some_and(win::is_visible)
 }
 
+/// Writes a line to the log if Melora dies from something a panic hook can't see (a fault in a
+/// native library, say), so a crash isn't silent.
+pub fn log_crashes() {
+    win::log_crashes();
+}
+
 /// Hides the window, leaving only the tray icon.
 pub fn hide(window: &slint::Window) {
     if let Some(h) = hwnd(window) {
@@ -329,7 +335,63 @@ mod win {
     }
 
     pub fn hide(hwnd: isize) {
-        unsafe { ShowWindow(hwnd, SW_HIDE) };
+        unsafe {
+            ShowWindow(hwnd, SW_HIDE);
+            // Hidden in the tray, nothing needs the memory: let Windows take back what's idle.
+            SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        }
+    }
+
+    #[repr(C)]
+    struct ExceptionRecord {
+        code: u32,
+        flags: u32,
+        chained: *const ExceptionRecord,
+        address: *const c_void,
+    }
+
+    #[repr(C)]
+    struct ExceptionPointers {
+        record: *const ExceptionRecord,
+        context: *const c_void,
+    }
+
+    #[link(name = "kernel32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn SetUnhandledExceptionFilter(
+            filter: unsafe extern "system" fn(*const ExceptionPointers) -> i32,
+        ) -> *const c_void;
+        fn GetModuleHandleExW(flags: u32, address: *const c_void, module: *mut isize) -> i32;
+        fn GetModuleFileNameW(module: isize, name: *mut u16, size: u32) -> u32;
+        fn GetCurrentProcess() -> isize;
+        fn SetProcessWorkingSetSize(process: isize, min: usize, max: usize) -> i32;
+    }
+
+    /// Logs the exception code and which file the crash was in, then lets Windows finish the job.
+    // shortcut: takes the log's lock, so a crash while the log itself is being written would hang.
+    unsafe extern "system" fn crashed(info: *const ExceptionPointers) -> i32 {
+        const FROM_ADDRESS_NO_REF: u32 = 0x4 | 0x2;
+        unsafe {
+            let record = &*(*info).record;
+            let mut module = 0isize;
+            let mut name = [0u16; 260];
+            let mut file = String::from("?");
+            if GetModuleHandleExW(FROM_ADDRESS_NO_REF, record.address, &mut module) != 0 {
+                let n = GetModuleFileNameW(module, name.as_mut_ptr(), name.len() as u32);
+                file = String::from_utf16_lossy(&name[..n as usize]);
+            }
+            crate::log::write(&format!(
+                "Crash: exception {:#010x} at {:#x} in {file} (+{:#x})",
+                record.code,
+                record.address as usize,
+                (record.address as usize).wrapping_sub(module as usize)
+            ));
+        }
+        0 // EXCEPTION_CONTINUE_SEARCH
+    }
+
+    pub fn log_crashes() {
+        unsafe { SetUnhandledExceptionFilter(crashed) };
     }
 
     pub fn show(hwnd: isize) {
@@ -360,6 +422,7 @@ mod win {
     pub fn is_foreground(_: isize) -> bool {
         true
     }
+    pub fn log_crashes() {}
     pub fn hide(_: isize) {}
     pub fn show(_: isize) {}
     pub fn placement(_: isize) -> Option<String> {

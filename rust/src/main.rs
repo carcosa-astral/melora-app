@@ -163,6 +163,8 @@ fn main() -> Result<(), slint::PlatformError> {
         default_hook(info);
     }));
 
+    window::log_crashes();
+
     // One Melora per folder: launching it again brings the running one to the front.
     let folder = paths::base_dir().to_string_lossy().to_lowercase();
     if !window::first_instance(&format!(

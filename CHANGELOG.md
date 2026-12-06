@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.4] - 2026-12-06
+
+### Changed
+- If Melora crashes inside a library or Windows itself, the log now says what and where (`Crash: exception ...`), where before it closed without a trace.
+- While hidden in the tray, Melora gives back memory it isn't using.
+- The build on GitHub now starts the finished app and checks it stays running.
+
+
 ## [3.0.3] - 2026-12-05
 
 ### Fixed

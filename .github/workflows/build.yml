@@ -21,3 +21,13 @@ jobs:
 
       - name: Lint
         run: cargo clippy --release --locked -- -D warnings
+
+      # Start the real exe and make sure it is still running a few seconds later.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          $p = Start-Process target/release/Melora.exe -PassThru
+          Start-Sleep 5
+          if ($p.HasExited) { Get-Content target/release/data/melora.log -ErrorAction SilentlyContinue; throw "Melora exited with code $($p.ExitCode)" }
+          Stop-Process $p
