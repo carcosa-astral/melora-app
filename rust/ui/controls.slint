@@ -117,33 +117,40 @@ export component IconButton inherits Rectangle {
     in property <bool> active;
     in property <bool> muted;
     callback clicked();
+    // The button takes the bar's full height and draws its circle in the middle, so buttons of
+    // different sizes (and the sliders and time beside them) all share one centre line.
     width: size;
-    height: size;
-    border-radius: size / 2;
-    background: touch.has-hover && enabled ? Theme.panel : transparent;
-    border-width: focus.has-focus ? 2px : 0;
-    border-color: Theme.accent;
+    min-height: size;
     opacity: enabled ? 1 : 0.4;
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { if (enabled) { clicked(); } }
-    focus := FocusScope {
-        enabled: root.enabled;
-        key-pressed(e) => {
-            if (e.text == Key.Return) { clicked(); return accept; }
-            reject
+    circle := Rectangle {
+        width: size;
+        height: size;
+        y: (parent.height - size) / 2;
+        border-radius: size / 2;
+        background: touch.has-hover && enabled ? Theme.panel : transparent;
+        border-width: focus.has-focus ? 2px : 0;
+        border-color: Theme.accent;
+        focus := FocusScope {
+            enabled: root.enabled;
+            key-pressed(e) => {
+                if (e.text == Key.Return) { clicked(); return accept; }
+                reject
+            }
         }
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { clicked(); }
-    }
-    Text {
-        text: glyph;
-        font-family: "Segoe Fluent Icons";
-        font-size: glyph-size;
-        color: active ? Theme.accent : muted ? Theme.faint : Theme.text;
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { clicked(); }
+        }
+        Text {
+            text: glyph;
+            font-family: "Segoe Fluent Icons";
+            font-size: glyph-size;
+            color: active ? Theme.accent : muted ? Theme.faint : Theme.text;
+        }
     }
 }
 
