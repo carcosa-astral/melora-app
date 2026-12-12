@@ -274,19 +274,30 @@ fn radio_browser(agent: &ureq::Agent, url: &str, name: &str) -> Result<Option<St
     if wanted.is_empty() {
         return Ok(None);
     }
-    let by_name = get_json(
-        agent,
-        &format!(
-            "{API}search?name={}&order=votes&reverse=true&hidebroken=true&limit=20",
-            encode(name)
-        ),
-    )?;
-    Ok(by_name
-        .as_array()
+    // "Radio Paradise - Main Mix" isn't listed under that name, so then try the part before " - ".
+    for name in [Some(name), name.split_once(" - ").map(|(brand, _)| brand)]
         .into_iter()
         .flatten()
-        .filter(|s| normalize(str_at(s, &["name"]), false).contains(&wanted))
-        .find_map(favicon))
+    {
+        let wanted = normalize(name, false);
+        let by_name = get_json(
+            agent,
+            &format!(
+                "{API}search?name={}&order=votes&reverse=true&hidebroken=true&limit=20",
+                encode(name)
+            ),
+        )?;
+        let found = by_name
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| normalize(str_at(s, &["name"]), false).contains(&wanted))
+            .find_map(favicon);
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
 }
 
 /// The picture's web address, from the cache or online (updating the cache); None for none.
@@ -294,7 +305,12 @@ pub fn find(db: &Db, agent: &ureq::Agent, q: &Query, now: i64) -> Option<String>
     let key = key(q);
     match db.cover(&key) {
         Some((Some(found), _)) => return Some(found),
-        Some((None, at)) if now - at < RETRY_MISSES_AFTER => return None,
+        // A station's miss is asked again each run: there are few, and the directory changes.
+        Some((None, at))
+            if now - at < RETRY_MISSES_AFTER && !matches!(q, Query::Station { .. }) =>
+        {
+            return None;
+        }
         _ => {}
     }
     let mut unreachable = false;
@@ -494,10 +510,7 @@ mod tests {
             url: "http://found".into(),
             name: "x".into(),
         };
-        let missed = Query::Station {
-            url: "http://missed".into(),
-            name: "x".into(),
-        };
+        let missed = Query::Artist("Nobody".into());
         db.set_cover(&key(&found), Some("http://logo.png"), 0)
             .expect("set");
         db.set_cover(&key(&missed), None, 1_000).expect("set");

@@ -1,4 +1,4 @@
-//! Station logos, found online (see online.rs) and fetched on a worker thread, drawn round.
+//! Station logos and the covers of songs on the radio, found online (see online.rs) and fetched on a worker thread, drawn round.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
@@ -12,10 +12,10 @@ use crate::online::{self, Query};
 
 type Done = Vec<(String, Option<SharedPixelBuffer<Rgba8Pixel>>)>;
 
-/// Finds and fetches logos on its own thread, one station at a time.
+/// Finds and fetches pictures on its own thread, one at a time.
 pub struct Loader {
-    requests: Sender<(String, String, u32)>,
-    /// Finished logos (None: there's none), by station address.
+    requests: Sender<(String, Query, u32)>,
+    /// Finished pictures (None: there's none), by the key they were asked for with.
     pub done: Arc<Mutex<Done>>,
 }
 
@@ -23,7 +23,7 @@ impl Loader {
     /// `db_file` is opened on the worker (a second connection, as the scanner does). `notify` is
     /// called after each logo.
     pub fn new(db_file: PathBuf, base: String, notify: impl Fn() + Send + 'static) -> Loader {
-        let (requests, rx) = channel::<(String, String, u32)>();
+        let (requests, rx) = channel::<(String, Query, u32)>();
         let done: Arc<Mutex<Done>> = Arc::default();
         let out = done.clone();
         std::thread::spawn(move || {
@@ -31,26 +31,22 @@ impl Loader {
                 return;
             };
             let agent = online::agent();
-            for (url, name, px) in rx {
-                let query = Query::Station {
-                    url: url.clone(),
-                    name,
-                };
+            for (key, query, px) in rx {
                 let logo = online::find(&db, &agent, &query, online::now())
                     .and_then(|l| online::download(&agent, &l))
                     .and_then(|bytes| thumbnail(&bytes, px, px as f32 / 2.0));
                 out.lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .push((url, logo));
+                    .push((key, logo));
                 notify();
             }
         });
         Loader { requests, done }
     }
 
-    /// Asks for a station's logo, `px` wide and round.
-    pub fn request(&self, url: &str, name: &str, px: u32) {
-        let _ = self.requests.send((url.to_string(), name.to_string(), px));
+    /// Asks for a picture, `px` wide and round.
+    pub fn request(&self, key: &str, query: Query, px: u32) {
+        let _ = self.requests.send((key.to_string(), query, px));
     }
 }
 

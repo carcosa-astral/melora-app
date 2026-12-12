@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.6] - 2026-12-12
+
+### Fixed
+- Radio shows the cover of the song playing again, on the station's row and in the Windows media overlay, as 2.x did.
+- Stations named like "Radio Paradise - Main Mix" now find their logo.
+- Opening Melora on the Radio tab left the header saying Music.
+
 ## [3.0.5] - 2026-12-06
 
 ### Fixed

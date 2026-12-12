@@ -419,7 +419,16 @@ impl Player {
             if view.rows[r].kind == RowKind::Station
                 && let Some(station) = view.rows[r].track.and_then(|i| self.stations.get(i))
             {
+                // The playing station shows its song's cover, when there is one.
+                let song = self
+                    .song_art()
+                    .filter(|_| self.playing == view.rows[r].track.map(|i| (RADIO, i)))
+                    .and_then(|(key, _)| self.logos.get(&key).cloned().flatten());
+                if let Some(art) = &song {
+                    (row.art, row.has_art) = (art.clone(), true);
+                }
                 match self.logos.get(&station.url) {
+                    _ if song.is_some() => {}
                     Some(Some(logo)) => (row.art, row.has_art) = (logo.clone(), true),
                     Some(None) => {}
                     None => {
@@ -427,7 +436,11 @@ impl Player {
                             && self.logos_pending.insert(station.url.clone())
                         {
                             let px = (rows::LOGO_SIZE * scale).round() as u32;
-                            loader.request(&station.url, &station.name, px);
+                            let query = Query::Station {
+                                url: station.url.clone(),
+                                name: station.name.clone(),
+                            };
+                            loader.request(&station.url, query, px);
                         }
                     }
                 }
@@ -441,7 +454,39 @@ impl Player {
         }
     }
 
-    /// Takes in the station logos found online and shows them.
+    /// The key and the search for the cover of the song on the radio. None when nothing is
+    /// streaming, the station doesn't say "Artist - Title", or 2.x's radio covers setting is off.
+    fn song_art(&self) -> Option<(String, Query)> {
+        if !matches!(self.playing, Some((RADIO, _))) || !self.engine.is_live() {
+            return None;
+        }
+        let (artist, title) = self.station_now.as_deref()?.split_once(" - ")?;
+        if self.db.as_ref()?.setting("radioCovers").as_deref() == Some("0") {
+            return None;
+        }
+        let query = Query::Song {
+            artist: artist.trim().into(),
+            title: title.trim().into(),
+        };
+        Some((online::key(&query), query))
+    }
+
+    fn request_song_art(&mut self, ui: &AppWindow) {
+        let Some((key, query)) = self.song_art() else {
+            return;
+        };
+        let Some(loader) = &self.logo_loader else {
+            return;
+        };
+        if !self.logos.contains_key(&key) && self.logos_pending.insert(key.clone()) {
+            // Only the current song's cover is kept, so a day of radio doesn't pile them up.
+            self.logos.retain(|k, _| !k.starts_with("song|"));
+            let px = (rows::LOGO_SIZE * ui.window().scale_factor()).round() as u32;
+            loader.request(&key, query, px);
+        }
+    }
+
+    /// Takes in the station logos and song covers found online and shows them.
     pub fn logos_ready(&mut self, ui: &AppWindow) {
         let Some(loader) = &self.logo_loader else {
             return;
@@ -451,6 +496,7 @@ impl Player {
             self.logos_pending.remove(&url);
             self.logos.insert(url, logo.map(slint::Image::from_rgba8));
         }
+        self.update_media();
         self.refresh_view(ui);
     }
 
@@ -546,8 +592,12 @@ impl Player {
                     .logo_loader
                     .as_ref()
                     .and(self.db.as_ref())
-                    .and_then(|d| d.cover(&logos::key(&st.url)))
-                    .and_then(|(url, _)| url);
+                    .and_then(|d| {
+                        let found = |key: &str| d.cover(key).and_then(|(url, _)| url);
+                        self.song_art()
+                            .and_then(|(key, _)| found(&key))
+                            .or_else(|| found(&logos::key(&st.url)))
+                    });
                 (
                     title,
                     artist,
@@ -1114,6 +1164,7 @@ impl Player {
         self.covers.clear();
         self.pending.clear();
         self.logo_loader = on.then(loader);
+        self.request_song_art(ui);
         self.refresh_view(ui);
     }
 
@@ -1167,6 +1218,10 @@ impl Player {
     pub fn set_stations(&mut self, ui: &AppWindow, stations: Vec<Station>) {
         self.stations = stations;
         self.rebuild_radio(ui);
+        // Opening on Radio: the header must be told too, or it keeps saying Music.
+        if self.tab == RADIO {
+            self.show_view(ui);
+        }
     }
 
     /// Rebuilds the station rows (names, and what the playing one says) and shows them if open.
@@ -1192,6 +1247,7 @@ impl Player {
 
     /// The station rows and the now-playing line after the playing station changed or said something.
     fn after_station_change(&mut self, ui: &AppWindow) {
+        self.request_song_art(ui);
         self.rebuild_radio(ui);
         self.set_playing(ui, self.playing);
     }
