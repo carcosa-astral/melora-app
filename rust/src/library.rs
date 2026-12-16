@@ -21,6 +21,10 @@ pub const VARIOUS_ARTISTS: &str = "Various Artists";
 pub struct Album {
     pub title: String,
     pub artist: String,
+    /// What albums are put in order by: the artist's sort name if tagged, else the artist, without
+    /// accents. Compilations (`last`) go after everyone else.
+    pub sort_artist: String,
+    pub last: bool,
     pub year: i32,
     /// A track of the album, to find its cover from.
     pub sample_path: String,
@@ -151,6 +155,12 @@ pub fn load(rows: &[TrackRow], kind: Kind, roots: &[String], base: &str) -> Libr
                 VARIOUS_ARTISTS.into()
             }
         });
+        let sort_artist = members
+            .iter()
+            .find_map(|m| clean(&m.row.album_artist_sort))
+            .unwrap_or_else(|| artist.clone());
+        let last = artist.eq_ignore_ascii_case(VARIOUS_ARTISTS)
+            || members.iter().any(|m| in_various_artists_folder(&m.folder));
         let discs: HashSet<i32> = members.iter().map(|m| m.disc).filter(|&d| d > 0).collect();
         if discs.len() > 1 {
             multi_disc.insert(f.key.as_str());
@@ -162,6 +172,8 @@ pub fn load(rows: &[TrackRow], kind: Kind, roots: &[String], base: &str) -> Libr
                 .album
                 .clone()
                 .unwrap_or_else(|| name(&f.folder).to_string()),
+            sort_artist: crate::online::normalize_for_prefix(&sort_artist),
+            last,
             artist,
             year: members
                 .iter()
@@ -205,7 +217,8 @@ pub fn load(rows: &[TrackRow], kind: Kind, roots: &[String], base: &str) -> Libr
         Kind::Music | Kind::Radio => tracks.sort_by_cached_key(|t| {
             let a = &albums[t.album];
             (
-                a.artist.to_lowercase(),
+                a.last,
+                a.sort_artist.clone(),
                 a.year,
                 a.title.to_lowercase(),
                 t.disc_no,
@@ -215,6 +228,13 @@ pub fn load(rows: &[TrackRow], kind: Kind, roots: &[String], base: &str) -> Libr
         }),
     }
     Library { albums, tracks }
+}
+
+/// Whether a folder is, or sits inside, one named "Various Artists" (or just "Various").
+fn in_various_artists_folder(folder: &str) -> bool {
+    folder.split('\\').any(|part| {
+        part.eq_ignore_ascii_case(VARIOUS_ARTISTS) || part.eq_ignore_ascii_case("various")
+    })
 }
 
 /// The disc number of a folder named like "CD1", "CD 2", "Disc 3" or "Disk04"; 0 for any other name.
@@ -348,6 +368,9 @@ fn read_tags(path: &Path, stored: String, mtime: i64) -> TrackRow {
     row.title = tag.title().map(|s| s.into_owned());
     row.artist = joined(ItemKey::TrackArtist);
     row.album_artist = joined(ItemKey::AlbumArtist);
+    row.album_artist_sort = tag
+        .get_string(ItemKey::AlbumArtistSortOrder)
+        .map(str::to_string);
     row.album = tag.album().map(|s| s.into_owned());
     row.track_no = tag.track().unwrap_or(0) as i32;
     row.disc_no = tag.disk().unwrap_or(0) as i32;
@@ -560,6 +583,45 @@ mod tests {
         assert_eq!(
             order,
             [("Disc 1", "t1"), ("Disc 1", "t2"), ("Disc 2", "t1")]
+        );
+    }
+
+    #[test]
+    fn artists_sort_by_sort_name_without_accents_and_compilations_come_last() {
+        let tagged = |path: &str, artist: &str, sort: Option<&str>| TrackRow {
+            album_artist_sort: sort.map(Into::into),
+            ..row(path, artist, Some(artist), Some(artist), 1, 1)
+        };
+        let rows = [
+            tagged(
+                r"D:\Music\Various Artists\Hits\1.mp3",
+                "Various Artists",
+                None,
+            ),
+            tagged(r"D:\Music\Zed\z\1.mp3", "Zed", None),
+            tagged(
+                r"D:\Music\Crosses\c\1.mp3",
+                "\u{2020}\u{2020}\u{2020}",
+                Some("Crosses"),
+            ),
+            tagged(r"D:\Music\Ame\a\1.mp3", "\u{c2}me", None),
+            tagged(r"D:\Music\Various Artists\Other\1.mp3", "Someone", None),
+        ];
+        let lib = load(&rows, Kind::Music, &[], r"C:\Melora");
+        let order: Vec<&str> = lib
+            .tracks
+            .iter()
+            .map(|t| lib.albums[t.album].artist.as_str())
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "\u{c2}me",
+                "\u{2020}\u{2020}\u{2020}",
+                "Zed",
+                "Someone",
+                "Various Artists"
+            ]
         );
     }
 

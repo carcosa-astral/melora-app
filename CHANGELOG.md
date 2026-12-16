@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.7] - 2026-12-15
+
+### Fixed
+- Music is ordered by the album artist's sort name when the file has one ("Crosses" for †††), and accented names sort as their plain letter (Âme with the A's, not at the end).
+- Compilations (Various Artists, by tag or by folder) come after everyone else.
+- The first start after updating reads every file's tags again once, to pick up the sort names.
+
 ## [3.0.6] - 2026-12-12
 
 ### Fixed
