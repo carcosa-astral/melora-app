@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.8] - 2026-12-19
+
+### Added
+- Settings has a "Scan now" button that looks through the music and mixes folders for changes right away.
+
 ## [3.0.7] - 2026-12-15
 
 ### Fixed

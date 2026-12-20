@@ -227,6 +227,7 @@ export component SettingsPanel inherits Rectangle {
     callback discord-mixes-changed(bool);
     callback discord-radio-changed(bool);
     callback add-folder(int);              // 0 Music, 1 Mixes
+    callback scan-now();
     callback remove-folder(int, string);
     callback export-stations();
     callback import-stations();
@@ -319,6 +320,16 @@ export component SettingsPanel inherits Rectangle {
                                 text: "Add folder…";
                                 accessible-label: "Add mixes folder";
                                 clicked => { add-folder(1); }
+                            }
+                        }
+
+                        Rectangle { height: 8px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Scan now";
+                                accessible-description: "Look through the music and mixes folders for changes";
+                                clicked => { scan-now(); }
                             }
                         }
 

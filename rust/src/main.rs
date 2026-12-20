@@ -299,6 +299,16 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    // Settings' "Scan now": the same scan the folder watcher asks for, with a note in the panel
+    // (which covers the list's own "Scanning…") until it's done.
+    let weak = ui.as_weak();
+    ui.on_scan_now(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_settings_note("Scanning…".into());
+            ui.invoke_rescan();
+        }
+    });
+
     // Wires a UI callback to the player, with the window passed in.
     macro_rules! on {
         ($set:ident, |$p:ident, $ui:ident $(, $arg:ident)*| $body:expr) => {{
@@ -603,6 +613,9 @@ fn main() -> Result<(), slint::PlatformError> {
             Some(Ok(libs)) => {
                 for (i, lib) in libs.into_iter().enumerate() {
                     p.set_library(&ui, i, lib);
+                }
+                if ui.get_settings_note() == "Scanning…" {
+                    ui.set_settings_note("Scan finished.".into());
                 }
             }
             Some(Err(e)) => {

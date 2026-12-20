@@ -157,6 +157,7 @@ export component AppWindow inherits Window {
     callback library-ready();
     // Something changed in a library folder.
     callback rescan();
+    callback scan-now();
     callback list-view-changed();
     // Covers have been loaded in the background.
     callback covers-ready();
@@ -510,6 +511,7 @@ export component AppWindow inherits Window {
         discord-mixes-changed(on) => { discord-mixes-changed(on); }
         discord-radio-changed(on) => { discord-radio-changed(on); }
         add-folder(k) => { add-folder(k); }
+        scan-now => { scan-now(); }
         remove-folder(k, path) => { remove-folder(k, path); }
         export-stations => { export-stations(); }
         import-stations => { import-stations(); }
