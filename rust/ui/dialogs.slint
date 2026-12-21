@@ -1,9 +1,10 @@
 // In-window panels: adding or editing a radio station, confirming a delete, and small menus.
 // They cover the window in its own background colour (solid, no see-through scrim).
-import { AboutSlint, Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
 component Panel inherits Rectangle {
+    in property <length> panel-width: 500px;
     callback cancel();
     background: Theme.background;
     // Clicks don't reach the list underneath.
@@ -14,7 +15,7 @@ component Panel inherits Rectangle {
             reject
         }
         Rectangle {
-            width: min(500px, root.width - 32px);
+            width: min(panel-width, root.width - 32px);
             height: body.preferred-height;
             border-radius: 8px;
             border-width: 1px;
@@ -95,6 +96,97 @@ export component StationEditor inherits Panel {
     }
 
     init => { url-edit.focus(); }
+}
+
+// A music filter as edited: tag and sort are indexes into the lists below (see filters.rs).
+export struct FilterRow {
+    name: string,
+    tag: int,
+    contains: string,
+    sort: int,
+}
+
+// Settings' "Edit filters…": each filter shows the music whose tag contains some text, in an
+// order of its own. Saved with Save; Cancel or Escape leaves them as they were.
+export component FilterEditor inherits Panel {
+    in-out property <[FilterRow]> rows;
+    callback add();
+    callback remove(int);
+    callback save();
+    panel-width: 760px;
+
+    Text {
+        text: "Music filters";
+        font-size: 18px;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    Text {
+        text: "Pick one with the funnel on the Music tab. Only its music shows and plays, in order or shuffled.";
+        color: Theme.dim;
+        wrap: word-wrap;
+    }
+    if rows.length > 0: HorizontalLayout {
+        spacing: 6px;
+        Text { text: "Name"; color: Theme.dim; width: 150px; }
+        Text { text: "Tag"; color: Theme.dim; width: 120px; }
+        Text { text: "Contains"; color: Theme.dim; horizontal-stretch: 1; }
+        Text { text: "Sort by"; color: Theme.dim; width: 180px; }
+        Rectangle { width: 80px; }
+    }
+    for f[i] in rows: HorizontalLayout {
+        spacing: 6px;
+        LineEdit {
+            width: 150px;
+            text: f.name;
+            placeholder-text: "Name";
+            accessible-label: "Filter name";
+            edited(t) => { root.rows[i].name = t; }
+        }
+        ComboBox {
+            width: 120px;
+            model: ["Album", "Album artist", "Artist", "Title"];
+            current-index: f.tag;
+            selected => { root.rows[i].tag = self.current-index; }
+        }
+        LineEdit {
+            horizontal-stretch: 1;
+            text: f.contains;
+            placeholder-text: "Text to look for";
+            accessible-label: "Contains";
+            edited(t) => { root.rows[i].contains = t; }
+        }
+        ComboBox {
+            width: 180px;
+            model: ["Number in album title", "Year", "Album title"];
+            current-index: f.sort;
+            selected => { root.rows[i].sort = self.current-index; }
+        }
+        Button {
+            width: 80px;
+            text: "Remove";
+            accessible-label: "Remove " + f.name;
+            clicked => { remove(i); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        padding-top: 6px;
+        Button {
+            text: "Add filter";
+            clicked => { add(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: "Cancel";
+            clicked => { root.cancel(); }
+        }
+        Button {
+            text: "Save";
+            primary: true;
+            clicked => { save(); }
+        }
+    }
 }
 
 // "Delete Groove Salad?" with Delete and Cancel.
@@ -228,6 +320,7 @@ export component SettingsPanel inherits Rectangle {
     callback discord-radio-changed(bool);
     callback add-folder(int);              // 0 Music, 1 Mixes
     callback scan-now();
+    callback open-filters();
     callback remove-folder(int, string);
     callback export-stations();
     callback import-stations();
@@ -330,6 +423,17 @@ export component SettingsPanel inherits Rectangle {
                                 text: "Scan now";
                                 accessible-description: "Look through the music and mixes folders for changes";
                                 clicked => { scan-now(); }
+                            }
+                        }
+
+                        Rectangle { height: 16px; }
+                        Heading { text: "Music filters"; }
+                        Hint { text: "Show only part of your music, like one album series, picked by its tags. Choose one with the funnel on the Music tab."; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Edit filters…";
+                                clicked => { open-filters(); }
                             }
                         }
 

@@ -13,6 +13,7 @@ use crate::bass::{self, Handle};
 use crate::db::{Db, Kind};
 use crate::discord::{Discord, Presence, Source};
 use crate::engine::Engine;
+use crate::filters::{self, Filter};
 use crate::library::Library;
 use crate::media::{self, Cover, Media};
 use crate::online::Query;
@@ -141,6 +142,9 @@ pub struct Player {
     /// Type to jump: what's been typed, and when the last letter came.
     pub typed: String,
     pub typed_at: Instant,
+    /// Music filters, and the name of the one in use (None: all music).
+    pub filters: Vec<Filter>,
+    pub filter: Option<String>,
 }
 
 /// A play being listened to: it's scrobbled once enough has been heard (see scrobble.rs).
@@ -184,6 +188,10 @@ impl Player {
 
     /// Shows a freshly loaded library in its view, keeping what's playing and what's selected.
     pub fn set_library(&mut self, ui: &AppWindow, which: usize, lib: Library) {
+        let lib = match self.active_filter() {
+            Some(f) if which == 0 => filters::apply(lib, f),
+            _ => lib,
+        };
         if which == self.tab {
             self.save_place(ui);
         }
@@ -251,6 +259,82 @@ impl Player {
         self.tab = tab;
         self.save("tab", ["Music", "Mixes", "Radio"][tab]);
         self.show_view(ui);
+    }
+
+    fn active_filter(&self) -> Option<&Filter> {
+        let name = self.filter.as_ref()?;
+        self.filters.iter().find(|f| &f.name == name)
+    }
+
+    /// The funnel's menu and the name on it.
+    pub fn show_filters(&self, ui: &AppWindow) {
+        let names: Vec<slint::SharedString> =
+            self.filters.iter().map(|f| f.name.as_str().into()).collect();
+        ui.set_filter_names(Rc::new(VecModel::from(names)).into());
+        let active = self.active_filter().map_or("", |f| f.name.as_str());
+        ui.set_filter_name(active.into());
+    }
+
+    /// The funnel's menu: filter `i`, or all music (-1).
+    pub fn choose_filter(&mut self, ui: &AppWindow, i: i32) {
+        self.filter = usize::try_from(i)
+            .ok()
+            .and_then(|i| self.filters.get(i))
+            .map(|f| f.name.clone());
+        match &self.filter {
+            Some(name) => self.save("musicFilter", name),
+            None => {
+                if let Some(db) = &self.db {
+                    let _ = db.delete_setting("musicFilter");
+                }
+            }
+        }
+        self.reload_music(ui);
+    }
+
+    /// Saved from the filter editor.
+    pub fn set_filters(&mut self, ui: &AppWindow, list: Vec<Filter>) {
+        self.save("musicFilters", &filters::to_text(&list));
+        self.filters = list;
+        if self.active_filter().is_none() {
+            self.filter = None;
+            if let Some(db) = &self.db {
+                let _ = db.delete_setting("musicFilter");
+            }
+        }
+        self.reload_music(ui);
+    }
+
+    /// Lists Music again through the filter now in use, from the top. If what's playing is left
+    /// out, the filter's music takes over (its first track, or a random one when shuffling).
+    fn reload_music(&mut self, ui: &AppWindow) {
+        self.show_filters(ui);
+        let base = crate::paths::base_dir().to_string_lossy().into_owned();
+        let Some(lib) = self
+            .db
+            .as_ref()
+            .and_then(|db| crate::load(db, Kind::Music, &base).ok())
+        else {
+            return;
+        };
+        let music_playing = self.playing.is_some_and(|p| p.0 == 0);
+        self.set_library(ui, 0, lib);
+        if music_playing && self.playing.is_none() {
+            if self.engine.is_playing() && !self.views[0].lib.tracks.is_empty() {
+                let info = self.views[0].queue_info();
+                self.queue.start(info, None);
+                self.play_current(ui, 0);
+            } else {
+                self.engine.stop();
+                self.set_playing(ui, None);
+            }
+            self.show_state(ui);
+        }
+        self.views[0].scroll = 0.0;
+        if self.tab == 0 {
+            ui.set_list_scroll(0.0);
+            self.refresh_view(ui);
+        }
     }
 
     /// Starts a run through a view's list at track `i` (in order or shuffled).

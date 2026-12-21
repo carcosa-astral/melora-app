@@ -22,6 +22,7 @@ No playlists, no layout editing, no equalizer. Double-click a track and Melora p
 | Repeat | Off, all, one |
 | Library | Watched folders, rescanned automatically when files change. Albums with several discs get a heading per disc (from the disc tag, or `CD1`/`Disc 2` folders), and compilations without an album artist stay together as "Various Artists" |
 | Missing art | Albums and DJ folders without a picture of their own get one from the Cover Art Archive, iTunes or Deezer (DJ photos from Deezer), and stations get their logo from Radio Browser. Kept in `data\covers`; your music files and folders are never changed. Can be turned off in Settings |
+| Filters | The funnel on the Music tab shows only part of your music, like one album series, and only that plays, in order or shuffled. Each filter looks for text in one tag (album, album artist, artist or title) and puts its albums in order by the number in the album title, the year or the title. Make your own under Settings → Edit filters; Global Underground and Back to Mine come as examples |
 | Getting around | Type the first letters of an artist, DJ or station to jump to it (not a search: nothing is hidden); the same letter again steps to the next one. Click what's playing in the status bar, or press Ctrl+J, to jump back to it |
 | Mixes | Their own folders, grouped A–Z by DJ: the folder each mix sits in (`Mixes\DJ Name\...`), then by date, oldest first (a date in the title like "(2020-10-14)", or the year tag). Each DJ's heading shows how many mixes, their total length and the years they span. Double-click to play; shuffle works here too. A mixes folder inside a music folder only shows up in Mixes |
 | Radio | Paste an address (direct stream, `.pls`, `.m3u` or HLS `.m3u8`), check it, name it, save. Shows each station's logo, and what it's playing live with the song's cover (looked up on iTunes and Deezer; can be turned off). The ⋯ button next to Add station exports your stations to an `.m3u` file and imports them again (skipping ones you already have). MP3, AAC, Ogg Vorbis and Opus streams |
@@ -35,7 +36,7 @@ No playlists, no layout editing, no equalizer. Double-click a track and Melora p
 | Accessibility | Every control can be reached with Tab and shows an accent ring when it has keyboard focus; buttons, sliders and list rows have names for screen readers |
 | One instance | Launching Melora again brings the running copy back instead of starting a second one |
 | Look | Nord, deepened for contrast, in solid colours, with IBM Plex Sans and Plex Mono (bundled, so no font install needed) |
-| Remembers | Window size, position and maximized state, the open tab, volume, shuffle and repeat |
+| Remembers | Window size, position and maximized state, the open tab, the music filter, volume, shuffle and repeat |
 | Small | About 16 MB on disk and about 30 MB of memory; no runtime to install |
 | Portable | Everything lives next to `Melora.exe`; nothing is written to AppData or the registry |
 

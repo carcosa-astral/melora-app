@@ -6,6 +6,7 @@ mod covers;
 mod db;
 mod discord;
 mod engine;
+mod filters;
 mod folder;
 mod library;
 mod log;
@@ -37,7 +38,7 @@ use engine::Engine;
 use library::Library;
 use player::{Player, Station, View};
 use queue::{Queue, Repeat};
-use slint::{ComponentHandle, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, Timer, TimerMode, VecModel};
 
 slint::include_modules!();
 
@@ -252,6 +253,9 @@ fn main() -> Result<(), slint::PlatformError> {
         tuned_in_at: 0,
         typed: String::new(),
         typed_at: Instant::now(),
+        // A fresh install starts with two example filters.
+        filters: setting("musicFilters").map_or_else(filters::examples, |t| filters::parse(&t)),
+        filter: setting("musicFilter"),
         // Tray clicks and menu choices arrive off to the side; hand them to the window's thread.
         tray: tray::Tray::new({
             let weak = ui.as_weak();
@@ -266,6 +270,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     player.borrow().show_settings(&ui);
+    player.borrow().show_filters(&ui);
 
     // What's already in the database shows at once; the scan then catches up with the disk.
     match db {
@@ -391,6 +396,58 @@ fn main() -> Result<(), slint::PlatformError> {
     // Scrobbling and loves.
     on!(on_toggle_love, |p, ui| p.toggle_love(&ui));
     on!(on_jump_to_playing, |p, ui| p.jump_to_playing(&ui));
+    // Music filters: the funnel's menu, and the editor in Settings.
+    on!(on_choose_filter, |p, ui, i| p.choose_filter(&ui, i));
+    on!(on_open_filters, |p, ui| {
+        let rows: Vec<FilterRow> = p
+            .filters
+            .iter()
+            .map(|f| FilterRow {
+                name: f.name.as_str().into(),
+                tag: f.tag as i32,
+                contains: f.contains.as_str().into(),
+                sort: f.sort as i32,
+            })
+            .collect();
+        ui.set_filter_rows(Rc::new(VecModel::from(rows)).into());
+        ui.set_filters_open(true);
+    });
+    let weak = ui.as_weak();
+    ui.on_add_filter(move || {
+        if let Some(ui) = weak.upgrade() {
+            let mut rows: Vec<FilterRow> = ui.get_filter_rows().iter().collect();
+            rows.push(FilterRow::default());
+            ui.set_filter_rows(Rc::new(VecModel::from(rows)).into());
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_remove_filter(move |i| {
+        if let Some(ui) = weak.upgrade() {
+            let mut rows: Vec<FilterRow> = ui.get_filter_rows().iter().collect();
+            if let Ok(i) = usize::try_from(i)
+                && i < rows.len()
+            {
+                rows.remove(i);
+            }
+            ui.set_filter_rows(Rc::new(VecModel::from(rows)).into());
+        }
+    });
+    on!(on_save_filters, |p, ui| {
+        // A filter needs something to look for; one with no name is named after it.
+        let list = ui
+            .get_filter_rows()
+            .iter()
+            .filter(|r| !r.contains.trim().is_empty())
+            .map(|r| filters::Filter {
+                name: if r.name.trim().is_empty() { r.contains.trim() } else { r.name.trim() }.into(),
+                tag: (r.tag.max(0) as usize).min(filters::TAGS.len() - 1),
+                contains: r.contains.trim().into(),
+                sort: (r.sort.max(0) as usize).min(filters::SORTS.len() - 1),
+            })
+            .collect();
+        p.set_filters(&ui, list);
+        ui.set_filters_open(false);
+    });
     let (weak, p) = (ui.as_weak(), player.clone());
     ui.on_typed(move |text| match (weak.upgrade(), p.try_borrow_mut()) {
         (Some(ui), Ok(mut p)) => p.typed(&ui, &text),

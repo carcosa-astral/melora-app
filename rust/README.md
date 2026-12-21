@@ -37,6 +37,7 @@ clippy on every push).
 | `src/main.rs` | Starts things and wires the window to playback |
 | `src/bass.rs` | Our own small bindings to BASS and BASSmix (only the calls Melora uses) |
 | `src/engine.rs` | Gapless playback and fades, ported from 2.x's AudioEngine, with its tests |
+| `src/filters.rs` | Music filters: the tracks whose tag contains some text, in the filter's own order, with its tests |
 | `src/folder.rs` | Files with given extensions in a folder and its subfolders |
 | `src/paths.rs` | Where data lives, and paths stored like 2.x (no drive letter on Melora's own drive) |
 | `src/db.rs` | `data\melora.db`, in exactly 2.x's tables |

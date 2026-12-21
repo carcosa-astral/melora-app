@@ -7,9 +7,9 @@ import { Theme } from "theme.slint";
 import { IconButton, TabButton, TextButton, ThinSlider } from "controls.slint";
 import { Row, TrackList } from "track_list.slint";
 import { Button } from "std-widgets.slint";
-import { Account, ConfirmPanel, MenuItem, SettingsPanel, StationEditor } from "dialogs.slint";
+import { Account, ConfirmPanel, FilterEditor, FilterRow, MenuItem, SettingsPanel, StationEditor } from "dialogs.slint";
 
-export { Row, Account }
+export { Row, Account, FilterRow }
 
 export component AppWindow inherits Window {
     title: window-title;
@@ -90,6 +90,17 @@ export component AppWindow inherits Window {
     in property <string> discord-status;
     in-out property <bool> discord-mixes;
     in-out property <bool> discord-radio;
+    // Music filters: their names for the funnel's menu, the one in use ("" for all music), and
+    // the editor's copy while it's open.
+    in property <[string]> filter-names;
+    in property <string> filter-name;
+    in-out property <bool> filters-open;
+    in-out property <[FilterRow]> filter-rows;
+    callback choose-filter(int);           // -1: all music
+    callback open-filters();
+    callback add-filter();
+    callback remove-filter(int);
+    callback save-filters();
     property <int> menu-row: -1;
     property <length> menu-x;
     property <length> menu-y;
@@ -300,7 +311,7 @@ export component AppWindow inherits Window {
             }
 
             // ===== Library tabs =====
-            HorizontalLayout {
+            tabs-bar := HorizontalLayout {
                 padding-left: 20px;
                 padding-right: 16px;
                 padding-top: 4px;
@@ -325,6 +336,12 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
+                if tab == 0 && filter-names.length > 0: TextButton {
+                    glyph: "\u{E71C}";
+                    text: filter-name == "" ? "All music" : filter-name;
+                    label: "Filter: " + (filter-name == "" ? "All music" : filter-name);
+                    clicked => { filter-menu.show(); }
+                }
                 if tab == 2: TextButton {
                     glyph: "\u{E710}";
                     text: "Add station";
@@ -340,13 +357,15 @@ export component AppWindow inherits Window {
                 alignment: center;
                 spacing: 6px;
                 Text {
-                    text: tab == 0 ? "No music yet" : tab == 1 ? "No mixes yet" : "No stations yet";
+                    text: tab == 0 && filter-name != "" ? "Nothing in " + filter-name
+                        : tab == 0 ? "No music yet" : tab == 1 ? "No mixes yet" : "No stations yet";
                     font-size: 16px;
                     color: Theme.text;
                     horizontal-alignment: center;
                 }
                 Text {
-                    text: tab == 0 ? "Point Melora at the folder where you keep your music."
+                    text: tab == 0 && filter-name != "" ? "None of your music matches this filter. Pick All music with the funnel, or change the filter in Settings."
+                        : tab == 0 ? "Point Melora at the folder where you keep your music."
                         : tab == 1 ? "Point Melora at the folder where you keep DJ sets and mixes."
                         : "Paste a stream address and give it a name before you tune in.";
                     color: Theme.dim;
@@ -356,7 +375,7 @@ export component AppWindow inherits Window {
                     alignment: center;
                     spacing: 8px;
                     padding-top: 10px;
-                    if tab != 2: Button {
+                    if tab != 2 && !(tab == 0 && filter-name != ""): Button {
                         text: tab == 0 ? "Add music folder…" : "Add mixes folder…";
                         clicked => { add-folder(tab); }
                     }
@@ -439,6 +458,30 @@ export component AppWindow inherits Window {
         }
     }
 
+    // The Music tab's funnel.
+    filter-menu := PopupWindow {
+        x: root.width - 236px;
+        y: tabs-bar.y + tabs-bar.height;
+        width: 220px;
+        Rectangle {
+            background: Theme.panel;
+            border-color: Theme.divider;
+            border-width: 1px;
+            border-radius: 6px;
+            VerticalLayout {
+                padding: 4px;
+                MenuItem {
+                    text: "All music";
+                    clicked => { choose-filter(-1); }
+                }
+                for name[i] in filter-names: MenuItem {
+                    text: name;
+                    clicked => { choose-filter(i); }
+                }
+            }
+        }
+    }
+
     // Right-click on a station.
     station-menu := PopupWindow {
         x: menu-x;
@@ -512,6 +555,7 @@ export component AppWindow inherits Window {
         discord-radio-changed(on) => { discord-radio-changed(on); }
         add-folder(k) => { add-folder(k); }
         scan-now => { scan-now(); }
+        open-filters => { open-filters(); }
         remove-folder(k, path) => { remove-folder(k, path); }
         export-stations => { export-stations(); }
         import-stations => { import-stations(); }
@@ -525,6 +569,16 @@ export component AppWindow inherits Window {
         update-enabled-changed(on) => { update-enabled-changed(on); }
         check-updates => { check-updates(); }
         open-update => { open-update(); }
+    }
+
+    if filters-open: FilterEditor {
+        width: root.width;
+        height: root.height;
+        rows <=> filter-rows;
+        add => { add-filter(); }
+        remove(i) => { remove-filter(i); }
+        save => { save-filters(); }
+        cancel => { filters-open = false; }
     }
 
     if confirm-open: ConfirmPanel {

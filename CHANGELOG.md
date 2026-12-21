@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-20
+
+### Added
+- Music filters. The funnel on the Music tab shows only part of your music, like one album series, and only that music plays, in order or shuffled. The filter you pick stays on after Melora restarts.
+- Settings → Edit filters makes your own: a name, the tag to look in (album, album artist, artist or title), the text it contains, and the order (the number in the album title, the year, or the album title). Global Underground (by number) and Back to Mine (by year) come as examples.
+
 ## [3.0.8] - 2026-12-19
 
 ### Added
