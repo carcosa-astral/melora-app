@@ -142,6 +142,7 @@ rust/                The app (Rust and Slint); its README lists every file
 lib/bass/            Native BASS libraries (x64)
 tools/make-icon.ps1  Renders rust/melora.ico and tools/Melora-1024.png
 tools/release.ps1    Tests, builds, zips and publishes a GitHub release
+tools/footprint.ps1  Measures a release's size and memory for FOOTPRINT.md
 .github/workflows/   Builds and tests every push
 ```
 
@@ -173,6 +174,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what has shipped.
 Not scheduled; picked from as releases come up.
 
 - **More file types**: M4A/ALAC, WAV, Ogg Vorbis, if they're ever needed
+- **Genre in filters** (maybe 5.0): filters could also look in the genre tag; Melora would read genre once on the first start after updating
 - **Signing the exe**, so SmartScreen doesn't warn on downloads (on hold: costs money, and only matters if Melora is shared)
 
 ### Not planned

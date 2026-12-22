@@ -101,6 +101,8 @@ export component StationEditor inherits Panel {
 // A music filter as edited: tag and sort are indexes into the lists below (see filters.rs).
 export struct FilterRow {
     name: string,
+    // The name it had when the editor opened, so a renamed filter that's in use stays in use.
+    was: string,
     tag: int,
     contains: string,
     sort: int,
@@ -172,7 +174,7 @@ export component FilterEditor inherits Panel {
     HorizontalLayout {
         spacing: 8px;
         padding-top: 6px;
-        Button {
+        add-button := Button {
             text: "Add filter";
             clicked => { add(); }
         }
@@ -187,6 +189,9 @@ export component FilterEditor inherits Panel {
             clicked => { save(); }
         }
     }
+
+    // Focus inside the panel, so Escape closes it and not Settings underneath.
+    init => { add-button.focus(); }
 }
 
 // "Delete Groove Salad?" with Delete and Cancel.

@@ -404,6 +404,7 @@ fn main() -> Result<(), slint::PlatformError> {
             .iter()
             .map(|f| FilterRow {
                 name: f.name.as_str().into(),
+                was: f.name.as_str().into(),
                 tag: f.tag as i32,
                 contains: f.contains.as_str().into(),
                 sort: f.sort as i32,
@@ -434,12 +435,22 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     on!(on_save_filters, |p, ui| {
         // A filter needs something to look for; one with no name is named after it.
-        let list = ui
-            .get_filter_rows()
-            .iter()
-            .filter(|r| !r.contains.trim().is_empty())
+        let rows: Vec<FilterRow> = ui.get_filter_rows().iter().collect();
+        let kept = rows.iter().filter(|r| !r.contains.trim().is_empty());
+        let name = |r: &FilterRow| {
+            let n = r.name.trim();
+            if n.is_empty() { r.contains.trim() } else { n }.to_string()
+        };
+        // The filter in use stays in use when it's renamed.
+        if let Some(row) = kept
+            .clone()
+            .find(|r| p.filter.as_deref() == Some(r.was.as_str()))
+        {
+            p.filter = Some(name(row));
+        }
+        let list = kept
             .map(|r| filters::Filter {
-                name: if r.name.trim().is_empty() { r.contains.trim() } else { r.name.trim() }.into(),
+                name: name(r),
                 tag: (r.tag.max(0) as usize).min(filters::TAGS.len() - 1),
                 contains: r.contains.trim().into(),
                 sort: (r.sort.max(0) as usize).min(filters::SORTS.len() - 1),

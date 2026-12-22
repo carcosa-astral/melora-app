@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-21
+
+### Fixed
+- Escape in the filter editor closed Settings behind it and left the editor open; it now closes just the editor.
+- Renaming the filter in use switched the Music tab back to All music; the renamed filter now stays on.
+
 ## [3.5.0] - 2026-12-20
 
 ### Added

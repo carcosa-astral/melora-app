@@ -268,8 +268,11 @@ impl Player {
 
     /// The funnel's menu and the name on it.
     pub fn show_filters(&self, ui: &AppWindow) {
-        let names: Vec<slint::SharedString> =
-            self.filters.iter().map(|f| f.name.as_str().into()).collect();
+        let names: Vec<slint::SharedString> = self
+            .filters
+            .iter()
+            .map(|f| f.name.as_str().into())
+            .collect();
         ui.set_filter_names(Rc::new(VecModel::from(names)).into());
         let active = self.active_filter().map_or("", |f| f.name.as_str());
         ui.set_filter_name(active.into());
@@ -296,10 +299,13 @@ impl Player {
     pub fn set_filters(&mut self, ui: &AppWindow, list: Vec<Filter>) {
         self.save("musicFilters", &filters::to_text(&list));
         self.filters = list;
-        if self.active_filter().is_none() {
-            self.filter = None;
-            if let Some(db) = &self.db {
-                let _ = db.delete_setting("musicFilter");
+        match self.active_filter().map(|f| f.name.clone()) {
+            Some(name) => self.save("musicFilter", &name),
+            None => {
+                self.filter = None;
+                if let Some(db) = &self.db {
+                    let _ = db.delete_setting("musicFilter");
+                }
             }
         }
         self.reload_music(ui);
