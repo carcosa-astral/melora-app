@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.5.2] - 2026-12-21
+
+### Fixed
+- Closing Melora sometimes left it stuck in the tray, using a core of the CPU, until it was ended in Task Manager. It now frees the sound before it exits.
+
 ## [3.5.1] - 2026-12-21
 
 ### Fixed

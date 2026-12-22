@@ -818,5 +818,11 @@ fn main() -> Result<(), slint::PlatformError> {
     );
     let result = slint::run_event_loop();
     player.borrow().save_volume(&ui);
+    // The player itself is only dropped as Windows ends the process, after BASS's threads are
+    // gone, and freeing a loaded track then spins forever: free the sound and the tray icon now.
+    let mut p = player.borrow_mut();
+    p.engine.stop();
+    p.tray = None;
+    drop(p);
     result
 }
