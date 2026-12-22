@@ -16,3 +16,4 @@ library and reads its memory once the library has loaded.
 | 3.0.1 | 15.6 MB | 8.5 MB | 13 MB | 38 MB | |
 | 3.0.4 to 3.0.8 | 15.6 MB | 8.5 MB | | | Sizes only; not measured at release |
 | 3.5.0 | 15.9 MB | 8.6 MB | 15 MB | 43 MB | Music filters |
+| 3.5.1 | 15.9 MB | 8.6 MB | 15 MB | 56 MB | Filter editor fixes; working set is noisy, RAM is the steady figure |
