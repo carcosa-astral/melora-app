@@ -18,3 +18,4 @@ library and reads its memory once the library has loaded.
 | 3.5.0 | 15.9 MB | 8.6 MB | 15 MB | 43 MB | Music filters |
 | 3.5.1 | 15.9 MB | 8.6 MB | 15 MB | 56 MB | Filter editor fixes; working set is noisy, RAM is the steady figure |
 | 3.5.2 | 15.9 MB | 8.6 MB | 15 MB | 55 MB | Closing no longer sticks in the tray |
+| 4.0.0 | 16.4 MB | 8.8 MB | 18 MB | 59 MB | Artist headings, tag editing, covers; 150 s run, as the first start re-reads every tag |
