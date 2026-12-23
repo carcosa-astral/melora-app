@@ -1,10 +1,11 @@
-// The library list: album (or DJ) headings, disc headings and tracks. Rust (rows.rs) knows where
+// The library list: artist (or filter), album (or DJ) headings, disc headings and tracks. Rust (rows.rs) knows where
 // every row sits and hands over only the rows in view, each with its place, so scrolling to any
 // row is exact however tall the headings are.
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
-// kind: 0 album heading, 1 disc heading, 2 track, 3 DJ heading, 4 mix, 5 station.
+// kind: 0 album heading, 1 disc heading, 2 track, 3 DJ heading, 4 mix, 5 station,
+// 6 artist heading (Music), 7 the filter's heading (Music, with a filter on).
 export struct Row {
     kind: int,
     // Position in the whole list (not just the rows in view).
@@ -46,6 +47,8 @@ component RowView inherits Rectangle {
     accessible-role: list-item;
     accessible-label: item.kind == 0 ? "Album: " + item.title + ", " + item.subtitle
         : item.kind == 3 ? "DJ: " + item.title + ", " + item.subtitle
+        : item.kind == 6 ? "Artist: " + item.title + ", " + item.subtitle
+        : item.kind == 7 ? "Filter: " + item.title + ", " + item.subtitle
         : item.kind == 5 ? item.title + ", " + item.subtitle + (item.playing ? ", playing" : "")
         : item.kind == 1 ? item.title
         : item.title + (item.subtitle == "" ? "" : ", " + item.subtitle) + ", " + item.length + (item.playing ? ", playing" : "");
@@ -127,8 +130,9 @@ component RowView inherits Rectangle {
         vertical-alignment: center;
     }
 
-    if item.kind == 3: Rectangle {
-        Rectangle {
+    // DJs in Mixes, artists in Music (the same round picture), and the filter's name (none).
+    if item.kind == 3 || item.kind == 6 || item.kind == 7: Rectangle {
+        if item.kind != 7: Rectangle {
             x: Layout.margin;
             y: Layout.margin;
             width: Layout.dj-picture;
@@ -150,7 +154,7 @@ component RowView inherits Rectangle {
             }
         }
         HorizontalLayout {
-            x: Layout.mix-indent;
+            x: item.kind == 7 ? Layout.margin : Layout.mix-indent;
             y: Layout.margin;
             height: Layout.dj-picture;
             width: parent.width - self.x - 16px;
@@ -298,12 +302,13 @@ export component TrackList inherits FocusScope {
     in property <string> label;
     callback move-selection(int);
     callback activate(int);
-    // Radio: F2 edits, Delete removes, right-click opens the station menu (at a window point).
+    // F2 edits (a station, or a track's tags), Delete removes a station.
     callback edit-row(int);
     callback delete-row(int);
     // Type to jump: letters typed in the list. True when used (Space only while typing a name).
     callback typed(string) -> bool;
-    callback row-menu(int, length, length);
+    // Right-click on a station, a track or an album heading: (row, kind, x, y).
+    callback row-menu(int, int, length, length);
     // The scroll position or the height changed: Rust hands over the rows now in view.
     callback view-changed();
 
@@ -354,9 +359,11 @@ export component TrackList inherits FocusScope {
             }
             menu(x, y) => {
                 root.focus();
-                if (row.kind == 5) {
+                if (row.kind == 5 || row.kind == 2) {
                     root.selected = row.index;
-                    root.row-menu(row.index, x, y);
+                }
+                if (row.kind == 5 || row.kind == 2 || row.kind == 0 || row.kind == 6) {
+                    root.row-menu(row.index, row.kind, x, y);
                 }
             }
         }

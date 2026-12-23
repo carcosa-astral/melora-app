@@ -15,44 +15,197 @@ use crate::library::disc_folder_number;
 use crate::online::{self, Query};
 
 const NAMES: [&str; 4] = ["cover", "folder", "front", "album"];
+/// An artist's own folder (Music\808 State\artist.jpg), for their heading in Music.
+const ARTIST_NAMES: [&str; 2] = ["artist", "folder"];
+/// The file name `artist_key` puts in an artist's folder: the loader looks beside it.
+const ARTIST_PICTURE: &str = "melora-artist-picture";
 const EXTENSIONS: [&str; 3] = ["jpg", "jpeg", "png"];
 
 /// The cover picture's bytes for an album, from one of its tracks; None when it has none.
 pub fn find(sample_track: &Path) -> Option<Vec<u8>> {
+    if let Some(name) = artist_without_folder(sample_track) {
+        return std::fs::read(own_artist_file(name)).ok();
+    }
     folder_cover(sample_track).or_else(|| embedded_cover(sample_track))
 }
 
+/// The artist's name in an `artist:<name>` key (`artist_key` for one without a folder).
+fn artist_without_folder(key: &Path) -> Option<&str> {
+    key.to_str()?.strip_prefix("artist:")
+}
+
+/// A picture set for an artist without a folder of their own, beside the ones saved from Deezer
+/// (which it wins over, as it's found first).
+fn own_artist_file(artist: &str) -> std::path::PathBuf {
+    online::saved_file(&Query::MusicArtist(artist.to_string())).with_extension("own")
+}
+
 fn folder_cover(track: &Path) -> Option<Vec<u8>> {
+    std::fs::read(folder_cover_file(track)?).ok()
+}
+
+/// The album's folder: the track's own, or the one above a CD1\, Disc 2\ folder.
+pub fn album_dir(track: &Path) -> Option<&Path> {
     let dir = track.parent()?;
     let is_disc = dir
         .file_name()
         .is_some_and(|n| disc_folder_number(&n.to_string_lossy()) > 0);
-    let dirs = if is_disc {
-        vec![dir, dir.parent()?]
-    } else {
-        vec![dir]
-    };
-    for dir in dirs {
+    if is_disc { dir.parent() } else { Some(dir) }
+}
+
+/// The picture file the cover comes from: in the track's folder, else the album's folder.
+pub fn folder_cover_file(track: &Path) -> Option<std::path::PathBuf> {
+    let dir = track.parent()?;
+    let artist = track.file_name().is_some_and(|n| n == ARTIST_PICTURE);
+    let names: &[&str] = if artist { &ARTIST_NAMES } else { &NAMES };
+    let dirs = [Some(dir), album_dir(track).filter(|a| *a != dir && !artist)];
+    for dir in dirs.into_iter().flatten() {
         // Names are matched ignoring case, so read the folder once rather than guessing spellings.
-        let files: Vec<_> = std::fs::read_dir(dir)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .collect();
-        for name in NAMES {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        let files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        for name in names {
             for ext in EXTENSIONS {
                 let wanted = format!("{name}.{ext}");
                 let hit = files.iter().find(|p| {
                     p.file_name()
                         .is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(&wanted))
                 });
-                if let Some(bytes) = hit.and_then(|p| std::fs::read(p).ok()) {
-                    return Some(bytes);
+                if let Some(p) = hit {
+                    return Some(p.clone());
                 }
             }
         }
     }
     None
+}
+
+/// Makes `picture` (JPEG or PNG bytes) an album's cover: it replaces the folder picture the cover
+/// comes from now (which goes to the Recycle Bin), or becomes cover.jpg (or .png) in the album's
+/// folder. The files themselves aren't touched. Returns the file written.
+/// Given an `artist_key`, it's the artist's picture: artist.jpg in their folder, or Melora's own
+/// copy in `data\covers` for one without a folder.
+pub fn set_cover(sample_track: &Path, picture: &[u8]) -> Result<std::path::PathBuf, String> {
+    let ext = match image::guess_format(picture) {
+        Ok(image::ImageFormat::Jpeg) => "jpg",
+        Ok(image::ImageFormat::Png) => "png",
+        _ => return Err("that isn't a JPEG or PNG picture".into()),
+    };
+    if image::load_from_memory(picture).is_err() {
+        return Err("the picture can't be read".into());
+    }
+    if let Some(name) = artist_without_folder(sample_track) {
+        let file = own_artist_file(name);
+        let temp = file.with_extension("melora-new");
+        file.parent()
+            .map(std::fs::create_dir_all)
+            .transpose()
+            .and_then(|_| std::fs::write(&temp, picture))
+            .and_then(|()| std::fs::rename(&temp, &file))
+            .map_err(|e| e.to_string())?;
+        return Ok(file);
+    }
+    let artist = sample_track
+        .file_name()
+        .is_some_and(|n| n == ARTIST_PICTURE);
+    let fresh = if artist { "artist" } else { "cover" };
+    let old = folder_cover_file(sample_track);
+    let (dir, stem) = match &old {
+        Some(p) => (
+            p.parent().ok_or("no folder")?.to_path_buf(),
+            p.file_stem()
+                .map_or(fresh.into(), |s| s.to_string_lossy().into_owned()),
+        ),
+        None if artist => (
+            sample_track.parent().ok_or("no folder")?.to_path_buf(),
+            fresh.to_string(),
+        ),
+        None => (
+            album_dir(sample_track).ok_or("no folder")?.to_path_buf(),
+            fresh.to_string(),
+        ),
+    };
+    let new = dir.join(format!("{stem}.{ext}"));
+    // Written next to it first, so a failure leaves the old cover where it was.
+    let temp = dir.join(format!("{stem}.melora-new"));
+    std::fs::write(&temp, picture).map_err(|e| e.to_string())?;
+    if let Some(old) = &old
+        && !crate::window::recycle(old)
+    {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!(
+            "couldn't move {} to the Recycle Bin",
+            old.display()
+        ));
+    }
+    if new.exists() && !crate::window::recycle(&new) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!(
+            "couldn't move {} to the Recycle Bin",
+            new.display()
+        ));
+    }
+    std::fs::rename(&temp, &new).map_err(|e| e.to_string())?;
+    Ok(new)
+}
+
+/// A Windows bitmap from the clipboard (BITMAPINFOHEADER, then 24- or 32-bit pixels, bottom row
+/// first unless the height is negative) as PNG bytes. None for any other kind.
+pub fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
+    let u32_at = |i: usize| Some(u32::from_le_bytes(dib.get(i..i + 4)?.try_into().ok()?));
+    let header = u32_at(0)? as usize;
+    let width = u32_at(4)? as i32;
+    let height = u32_at(8)? as i32;
+    let bits = u16::from_le_bytes(dib.get(14..16)?.try_into().ok()?);
+    let compression = u32_at(16)?;
+    // BI_RGB, or BI_BITFIELDS with the usual masks (which follow a 40-byte header).
+    let masks = if compression == 3 && header == 40 {
+        12
+    } else {
+        0
+    };
+    if !(compression == 0 || compression == 3) || !(bits == 24 || bits == 32) || width <= 0 {
+        return None;
+    }
+    let (w, h) = (width as u32, height.unsigned_abs());
+    if w > 10_000 || h == 0 || h > 10_000 {
+        return None;
+    }
+    let bytes_per = usize::from(bits / 8);
+    let stride = (w as usize * bytes_per).div_ceil(4) * 4;
+    let pixels = dib.get(header + masks..)?;
+    if pixels.len() < stride * h as usize {
+        return None;
+    }
+    let mut img = image::RgbaImage::new(w, h);
+    for y in 0..h {
+        let src_row = if height > 0 { h - 1 - y } else { y } as usize;
+        let row = &pixels[src_row * stride..];
+        for x in 0..w as usize {
+            let p = &row[x * bytes_per..];
+            // Clipboard bitmaps usually leave the alpha byte at 0: treat them as opaque.
+            img.put_pixel(x as u32, y, image::Rgba([p[2], p[1], p[0], 255]));
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+/// Where an album artist's picture comes from: a picture in their own folder (the folder above
+/// the album's, when it's named after them), as a key the loader understands.
+pub fn artist_key(sample_track: &Path, artist: &str) -> String {
+    let named = album_dir(sample_track).and_then(Path::parent).filter(|d| {
+        d.file_name().is_some_and(|n| {
+            online::normalize(&n.to_string_lossy(), false) == online::normalize(artist, false)
+        })
+    });
+    match named {
+        // A file that isn't there, in their folder: the loader looks beside it.
+        Some(d) => d.join(ARTIST_PICTURE).to_string_lossy().into_owned(),
+        None => format!("artist:{artist}"),
+    }
 }
 
 fn embedded_cover(track: &Path) -> Option<Vec<u8>> {
@@ -206,6 +359,67 @@ mod tests {
         std::fs::remove_file(dir.join("Folder.PNG")).expect("rm");
         assert!(find(&dir.join("02.flac")).is_none()); // no picture, and the file has no tags
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_artist_folder_named_after_them_has_their_picture() {
+        let dir = std::env::temp_dir().join(format!("melora-rs-artist-{}", std::process::id()));
+        let album = dir.join("Ana").join("First");
+        std::fs::create_dir_all(&album).expect("dirs");
+        std::fs::write(dir.join("Ana").join("artist.png"), png(2, 2)).expect("photo");
+        let key = artist_key(&album.join("01.flac"), "Ana");
+        assert!(find(Path::new(&key)).is_some());
+        assert_eq!(artist_key(&album.join("01.flac"), "Ben"), "artist:Ben"); // not their folder
+        assert!(find(Path::new("artist:Ben")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_artist_picture_goes_in_their_folder() {
+        let dir = std::env::temp_dir().join(format!("melora-rs-setartist-{}", std::process::id()));
+        let album = dir.join("Ana").join("First");
+        std::fs::create_dir_all(&album).expect("dirs");
+        std::fs::write(album.join("cover.png"), png(2, 2)).expect("album cover");
+        let key = artist_key(&album.join("01.flac"), "Ana");
+        assert!(find(Path::new(&key)).is_none()); // the album's cover isn't theirs
+        let written = set_cover(Path::new(&key), &png(4, 4)).expect("set");
+        assert_eq!(written, dir.join("Ana").join("artist.png"));
+        assert_eq!(
+            find(Path::new(&key)).map(|b| b.len()),
+            Some(png(4, 4).len())
+        );
+        assert!(album.join("cover.png").exists()); // left alone
+        std::fs::remove_dir_all(&dir).expect("rm");
+    }
+
+    #[test]
+    fn a_new_cover_is_written_beside_the_tracks_or_over_the_one_found() {
+        let dir = std::env::temp_dir().join(format!("melora-rs-setcover-{}", std::process::id()));
+        let disc = dir.join("CD1");
+        std::fs::create_dir_all(&disc).expect("dirs");
+        let track = disc.join("01.flac");
+        assert!(set_cover(&track, b"not a picture").is_err());
+        let written = set_cover(&track, &png(3, 3)).expect("set");
+        assert_eq!(written, dir.join("cover.png")); // the album's folder, above CD1
+        assert_eq!(find(&track).map(|b| b.len()), Some(png(3, 3).len()));
+        std::fs::remove_dir_all(&dir).expect("rm");
+    }
+
+    #[test]
+    fn a_clipboard_bitmap_becomes_a_png() {
+        // 2 x 1, 24-bit, bottom row first: a blue pixel then a red one, padded to 8 bytes.
+        let mut dib = vec![0u8; 40];
+        dib[0] = 40;
+        dib[4] = 2;
+        dib[8] = 1;
+        dib[12] = 1;
+        dib[14] = 24;
+        dib.extend([255, 0, 0, 0, 0, 255, 0, 0]);
+        let png = dib_to_png(&dib).expect("png");
+        let img = image::load_from_memory(&png).expect("decodes").to_rgba8();
+        assert_eq!(img.get_pixel(0, 0).0, [0, 0, 255, 255]);
+        assert_eq!(img.get_pixel(1, 0).0, [255, 0, 0, 255]);
+        assert!(dib_to_png(&dib[..30]).is_none());
     }
 
     #[test]

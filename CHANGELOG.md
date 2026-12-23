@@ -5,6 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-22
+
+### Added
+- Artist headings in Music: each album artist gets a heading with their photo, how many albums, the total length and the years they span ("5 albums · 6h 3m · 1990–2003"). The photo comes from the artist's own folder (`artist.jpg` or `folder.jpg`), else from Deezer by exact name, looked up once and never again. Right-click the heading to choose or paste your own picture instead (saved as `artist.jpg` in their folder, or in `data\covers` when they have none). Type to jump lands on the artist.
+- Each album shows its year and total length ("1997 · 2h 31m").
+- With a filter on, the list has one heading named after the filter ("14 albums · 30h · 1997–2009"), and each album names its artist.
+- Tag editing. Right-click a track (or press F2) to change its title, artist, track and disc number. Right-click an album's heading to change its album, album artist, sort name and year in all its files, after "Change N files?". Only the fields you change are written, MP3s keep their ID3 version, every change goes in the log, and a file that can't be written is named and left as it was. A track that's playing or paused, and its album, can't be edited until something else plays, so playback is never disturbed.
+- Change cover… and Paste cover, on an album heading's right-click menu. The picture is saved as the album folder's cover file (replacing the one there, which goes to the Recycle Bin), never inside the music files. Paste takes a picture file copied in Explorer or a picture copied from a browser or editor.
+
+### Changed
+- Albums tagged as compilations now go under Various Artists at the end, like albums in a `[Various Artists]` folder. The first start after updating re-reads every file's tags once to find them.
+
 ## [3.5.2] - 2026-12-21
 
 ### Fixed

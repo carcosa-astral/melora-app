@@ -1,6 +1,6 @@
 //! Finding pictures online, as 2.x's CoverLookup does: album covers from the Cover Art Archive
-//! (for files tagged by Picard), then iTunes, then Deezer; DJ photos from Deezer; station logos
-//! from Radio Browser. Each answer is a web address (Discord can only show pictures from the web)
+//! (for files tagged by Picard), then iTunes, then Deezer; DJ and artist photos from Deezer;
+//! station logos from Radio Browser. Each answer is a web address (Discord can only show pictures from the web)
 //! and is kept in the `covers` table under 2.x's keys: a find for good, a miss for a week, and
 //! being offline isn't a miss.
 
@@ -25,6 +25,9 @@ pub enum Query {
     Song { artist: String, title: String },
     /// The artist themself: a DJ, for mixes.
     Artist(String),
+    /// An album artist's photo, for their heading in Music. Shares the DJ photos' cache, but a
+    /// miss is final: Music artists are looked up once, never again.
+    MusicArtist(String),
     /// A radio station's logo, by its address, with its name to fall back on.
     Station { url: String, name: String },
 }
@@ -33,7 +36,7 @@ pub enum Query {
 pub fn key(q: &Query) -> String {
     match q {
         Query::Station { url, .. } => format!("station|{url}"),
-        Query::Artist(a) => format!("artist|{}", normalize(a, false)),
+        Query::Artist(a) | Query::MusicArtist(a) => format!("artist|{}", normalize(a, false)),
         Query::Album { artist, album, .. } => format!(
             "album|{}|{}",
             normalize(artist, false),
@@ -305,6 +308,7 @@ pub fn find(db: &Db, agent: &ureq::Agent, q: &Query, now: i64) -> Option<String>
     let key = key(q);
     match db.cover(&key) {
         Some((Some(found), _)) => return Some(found),
+        Some((None, _)) if matches!(q, Query::MusicArtist(_)) => return None,
         // A station's miss is asked again each run: there are few, and the directory changes.
         Some((None, at))
             if now - at < RETRY_MISSES_AFTER && !matches!(q, Query::Station { .. }) =>
@@ -330,7 +334,7 @@ pub fn find(db: &Db, agent: &ureq::Agent, q: &Query, now: i64) -> Option<String>
         Query::Station { url, name } => {
             try_source(radio_browser(agent, url, name));
         }
-        Query::Artist(a) => {
+        Query::Artist(a) | Query::MusicArtist(a) => {
             try_source(deezer_artist(agent, a));
         }
         Query::Album {
@@ -520,6 +524,8 @@ mod tests {
             Some("http://logo.png")
         ); // kept for good
         assert_eq!(find(&db, &agent, &missed, 1_000 + 3600), None); // a recent miss isn't retried
+        let artist = Query::MusicArtist("Nobody".into()); // same cache entry as the DJ
+        assert_eq!(find(&db, &agent, &artist, 99_999_999), None); // and for Music, never
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }

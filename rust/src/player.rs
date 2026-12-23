@@ -14,7 +14,7 @@ use crate::db::{Db, Kind};
 use crate::discord::{Discord, Presence, Source};
 use crate::engine::Engine;
 use crate::filters::{self, Filter};
-use crate::library::Library;
+use crate::library::{Library, UNKNOWN_ARTIST, VARIOUS_ARTISTS};
 use crate::media::{self, Cover, Media};
 use crate::online::Query;
 use crate::queue::{Info, Queue, Repeat};
@@ -117,6 +117,8 @@ pub struct Player {
     pub editing: Option<i64>,
     /// The station waiting for the delete to be confirmed.
     pub deleting: Option<usize>,
+    /// Music: the tag editor's work while it's open.
+    pub tag_edit: Option<crate::editing::TagEdit>,
     /// Station logos by station address (None: it has none). Few stations, so all are kept.
     pub logos: HashMap<String, Option<slint::Image>>,
     pub logos_pending: HashSet<String>,
@@ -168,6 +170,8 @@ fn to_row(r: &ListRow, index: usize, playing: bool) -> Row {
             RowKind::Dj => 3,
             RowKind::Mix => 4,
             RowKind::Station => 5,
+            RowKind::Artist => 6,
+            RowKind::Filter => 7,
         },
         title: r.title.as_str().into(),
         subtitle: r.subtitle.as_str().into(),
@@ -188,9 +192,10 @@ impl Player {
 
     /// Shows a freshly loaded library in its view, keeping what's playing and what's selected.
     pub fn set_library(&mut self, ui: &AppWindow, which: usize, lib: Library) {
-        let lib = match self.active_filter() {
-            Some(f) if which == 0 => filters::apply(lib, f),
-            _ => lib,
+        let filter = self.active_filter().filter(|_| which == 0).cloned();
+        let lib = match &filter {
+            Some(f) => filters::apply(lib, f),
+            None => lib,
         };
         if which == self.tab {
             self.save_place(ui);
@@ -201,9 +206,17 @@ impl Player {
             .filter(|p| p.0 == which)
             .and_then(|p| view.path(p.1));
         let selected = view.track_at(view.selected).and_then(|i| view.path(i));
+        let playing_before = self
+            .playing
+            .filter(|p| p.0 == which)
+            .and_then(|p| view.lib.tracks.get(p.1).cloned());
 
         view.lib = lib;
-        view.rows = rows::build(&view.lib, view.kind);
+        view.rows = rows::build(
+            &view.lib,
+            view.kind,
+            filter.as_ref().map(|f| f.name.as_str()),
+        );
         view.track_rows = view
             .rows
             .iter()
@@ -220,11 +233,47 @@ impl Player {
             self.queue.start(info, self.playing.map(|p| p.1));
         }
         view.selected = find(selected).map_or(-1, |i| view.track_rows[i] as i32);
+        let retagged = self
+            .playing
+            .filter(|p| p.0 == which)
+            .and_then(|p| view.lib.tracks.get(p.1))
+            .zip(playing_before)
+            .filter(|(now, was)| {
+                (
+                    &now.title,
+                    &now.artist,
+                    &now.album_tag,
+                    &now.album_artist_tag,
+                    now.track_no,
+                ) != (
+                    &was.title,
+                    &was.artist,
+                    &was.album_tag,
+                    &was.album_artist_tag,
+                    was.track_no,
+                )
+            })
+            .map(|(now, _)| now.clone());
 
         if which == self.tab {
             self.show_view(ui);
         }
         self.queue_next(); // the track after the playing one may have changed
+        if let Some(t) = retagged {
+            // Its tags were edited: everything that shows it says so now, the play goes on.
+            self.show_now_playing(ui);
+            if let Some(listen) = &mut self.listen {
+                let play = &mut listen.play;
+                play.artist = t.artist;
+                play.title = t.title;
+                play.album = t.album_tag;
+                play.album_artist = t.album_artist_tag;
+                play.track_no = t.track_no;
+                if let Some(s) = &self.scrobbler {
+                    s.now_playing(play.clone());
+                }
+            }
+        }
     }
 
     /// Remembers where the list on screen was, before switching away or reloading it.
@@ -428,6 +477,7 @@ impl Player {
                     .album
                     .map(|a| (r + 1, view.lib.albums[a].artist.as_str())),
                 RowKind::Dj => Some((r + 1, row.title.as_str())),
+                RowKind::Artist => Some((r, row.title.as_str())),
                 RowKind::Station => Some((r, row.title.as_str())),
                 _ => None,
             })
@@ -466,14 +516,20 @@ impl Player {
         for r in range {
             let mut row = to_row(&view.rows[r], r, Some(r) == playing);
             if let Some(a) = view.rows[r].album {
+                let kind = view.rows[r].kind;
                 // Pictures are made at the size they're shown, in real pixels.
-                // DJ pictures are round, covers have 6 px corners, as in 2.x.
-                let (size, radius) = if view.rows[r].kind == RowKind::Dj {
+                // DJ and artist pictures are round, covers have 6 px corners, as in 2.x.
+                let (size, radius) = if matches!(kind, RowKind::Dj | RowKind::Artist) {
                     (rows::DJ_PICTURE_SIZE, rows::DJ_PICTURE_SIZE / 2.0)
                 } else {
                     (rows::COVER_SIZE, 6.0)
                 };
-                let key = &view.lib.albums[a].sample_path;
+                let album = &view.lib.albums[a];
+                let key = &if kind == RowKind::Artist {
+                    covers::artist_key(Path::new(&album.sample_path), &view.rows[r].title)
+                } else {
+                    album.sample_path.clone()
+                };
                 keys.push(key.clone());
                 match self.covers.get(key) {
                     Some(Some(art)) => (row.art, row.has_art) = (art.clone(), true),
@@ -481,14 +537,20 @@ impl Player {
                     None => {
                         if self.pending.insert(key.clone()) {
                             let px = (size * scale).round() as u32;
-                            // With online pictures on: the album (when tagged as one) or the DJ.
-                            let album = &view.lib.albums[a];
+                            // With online pictures on: the album (when tagged as one), the DJ
+                            // or the artist.
                             let online =
                                 self.logo_loader
                                     .as_ref()
                                     .and_then(|_| match view.rows[r].kind {
                                         RowKind::Dj if !view.rows[r].title.is_empty() => {
                                             Some(Query::Artist(view.rows[r].title.clone()))
+                                        }
+                                        RowKind::Artist
+                                            if ![VARIOUS_ARTISTS, UNKNOWN_ARTIST]
+                                                .contains(&view.rows[r].title.as_str()) =>
+                                        {
+                                            Some(Query::MusicArtist(view.rows[r].title.clone()))
                                         }
                                         RowKind::Album
                                             if album.tagged && album.artist != "Unknown Artist" =>
@@ -603,25 +665,7 @@ impl Player {
     fn set_playing(&mut self, ui: &AppWindow, playing: Option<(usize, usize)>) {
         self.playing = playing;
         self.refresh_view(ui);
-        // The status bar and the window title say what's playing, as in 2.x.
-        let now = match playing {
-            None => String::new(),
-            Some((RADIO, i)) => {
-                // Radio: the song the station says it's playing, else its name and how it's going.
-                let name = self.stations.get(i).map_or("", |s| s.name.as_str());
-                match (&self.station_now, self.engine.is_live()) {
-                    (Some(song), true) => song.clone(),
-                    (Some(status), false) => format!("{name}  ·  {status}"),
-                    // Playing, but the station hasn't said what: "Live", as in 2.x.
-                    (None, true) => format!("{name}  ·  Live"),
-                    (None, false) => name.to_string(),
-                }
-            }
-            Some((v, i)) => {
-                let t = &self.views[v].lib.tracks[i];
-                format!("{} – {}", t.artist, t.title)
-            }
-        };
+        self.show_now_playing(ui);
         let format = self
             .engine
             .format()
@@ -644,6 +688,32 @@ impl Player {
                     .collect::<Vec<_>>()
                     .join("  ·  ")
             });
+        self.track_started(ui);
+        ui.set_format_text(format.unwrap_or_default().into());
+        ui.set_length(self.engine.length() as f32);
+        self.show_state(ui);
+    }
+
+    /// The status bar, window title, tray, overlay and Discord say what's playing, as in 2.x.
+    fn show_now_playing(&mut self, ui: &AppWindow) {
+        let now = match self.playing {
+            None => String::new(),
+            Some((RADIO, i)) => {
+                // Radio: the song the station says it's playing, else its name and how it's going.
+                let name = self.stations.get(i).map_or("", |s| s.name.as_str());
+                match (&self.station_now, self.engine.is_live()) {
+                    (Some(song), true) => song.clone(),
+                    (Some(status), false) => format!("{name}  ·  {status}"),
+                    // Playing, but the station hasn't said what: "Live", as in 2.x.
+                    (None, true) => format!("{name}  ·  Live"),
+                    (None, false) => name.to_string(),
+                }
+            }
+            Some((v, i)) => {
+                let t = &self.views[v].lib.tracks[i];
+                format!("{} – {}", t.artist, t.title)
+            }
+        };
         ui.set_window_title(
             if now.is_empty() {
                 "Melora".to_string()
@@ -658,10 +728,6 @@ impl Player {
         ui.set_now_playing(now.into());
         self.update_media();
         self.update_discord();
-        self.track_started(ui);
-        ui.set_format_text(format.unwrap_or_default().into());
-        ui.set_length(self.engine.length() as f32);
-        self.show_state(ui);
     }
 
     /// Tells the overlay what's playing, with its cover (an album's, or a station's logo).
@@ -1547,10 +1613,14 @@ impl Player {
         };
         self.deleting = Some(i);
         ui.set_confirm_message(format!("Delete {}?", self.stations[i].name).into());
+        ui.set_confirm_action("Delete".into());
         ui.set_confirm_open(true);
     }
 
     pub fn confirm_delete(&mut self, ui: &AppWindow) {
+        if self.confirm_tags(ui) {
+            return;
+        }
         ui.set_confirm_open(false);
         let Some(i) = self.deleting.take().filter(|&i| i < self.stations.len()) else {
             return;

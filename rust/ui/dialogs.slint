@@ -1,6 +1,9 @@
-// In-window panels: adding or editing a radio station, confirming a delete, and small menus.
+// In-window panels: adding or editing a radio station, editing tags, confirming, and small menus.
 // They cover the window in its own background colour (solid, no see-through scrim).
 import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+// Panels opened from a right-click menu get their focus a moment later: closing the menu hands
+// focus back to the list, which would take it from a panel focused straight away.
 import { Theme } from "theme.slint";
 
 component Panel inherits Rectangle {
@@ -96,6 +99,10 @@ export component StationEditor inherits Panel {
     }
 
     init => { url-edit.focus(); }
+    Timer {
+        interval: 1ms;
+        triggered => { self.running = false; url-edit.focus(); }
+    }
 }
 
 // A music filter as edited: tag and sort are indexes into the lists below (see filters.rs).
@@ -194,6 +201,69 @@ export component FilterEditor inherits Panel {
     init => { add-button.focus(); }
 }
 
+// One line of the tag editor.
+export struct TagField {
+    label: string,
+    value: string,
+}
+
+// Music: a track's tags (title, artist, track and disc number) or an album's (album, album
+// artist, sort name, year), written into the files with Save.
+export component TagEditor inherits Panel {
+    in property <string> heading;
+    in-out property <[TagField]> fields;
+    in property <string> note;
+    in property <bool> note-is-error;
+    callback save();
+
+    Text {
+        text: heading;
+        font-size: 18px;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: elide;
+    }
+    for f[i] in fields: VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: f.label;
+            color: Theme.dim;
+        }
+        edit := LineEdit {
+            text: f.value;
+            accessible-label: f.label;
+            edited(t) => { root.fields[i].value = t; }
+            accepted => { save(); }
+            init => { if (i == 0) { self.focus(); } }
+        }
+        // The first field takes the focus (see the note at the top).
+        Timer {
+            interval: 1ms;
+            running: i == 0;
+            triggered => { self.running = false; edit.focus(); }
+        }
+    }
+    Text {
+        text: note;
+        color: note-is-error ? Theme.error : Theme.dim;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        padding-top: 6px;
+        Button {
+            text: "Cancel";
+            clicked => { root.cancel(); }
+        }
+        Button {
+            text: "Save";
+            primary: true;
+            clicked => { save(); }
+        }
+    }
+}
+
 // "Delete Groove Salad?" with Delete and Cancel.
 export component ConfirmPanel inherits Panel {
     in property <string> message;
@@ -223,6 +293,10 @@ export component ConfirmPanel inherits Panel {
     }
 
     init => { cancel-button.focus(); }
+    Timer {
+        interval: 1ms;
+        triggered => { self.running = false; cancel-button.focus(); }
+    }
 }
 
 // A line in a small popup menu.

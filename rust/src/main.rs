@@ -5,6 +5,7 @@ mod bass;
 mod covers;
 mod db;
 mod discord;
+mod editing;
 mod engine;
 mod filters;
 mod folder;
@@ -20,6 +21,7 @@ mod radio;
 mod rows;
 mod scrobble;
 mod scrobbler;
+mod tags;
 mod tray;
 mod update;
 mod watch;
@@ -228,6 +230,7 @@ fn main() -> Result<(), slint::PlatformError> {
         checked: Arc::default(),
         editing: None,
         deleting: None,
+        tag_edit: None,
         logos: HashMap::new(),
         logos_pending: HashSet::new(),
         // Online lookups follow 2.x's "Find missing covers, DJ pictures and station logos online".
@@ -654,6 +657,11 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    // Music: tags and covers (4.0).
+    on!(on_edit_tags, |p, ui, row| p.edit_tags(&ui, row));
+    on!(on_save_tags, |p, ui| p.save_tags(&ui));
+    on!(on_change_cover, |p, ui, row| p.change_cover(&ui, row));
+    on!(on_paste_cover, |p, ui, row| p.paste_cover(&ui, row));
     on!(on_toggle_shuffle, |p, ui| p.toggle_shuffle(&ui));
     on!(on_cycle_repeat, |p, ui| p.cycle_repeat(&ui));
     on!(on_volume_changed, |p, _ui, v| p

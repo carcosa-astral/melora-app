@@ -42,16 +42,18 @@ clippy on every push).
 | `src/paths.rs` | Where data lives, and paths stored like 2.x (no drive letter on Melora's own drive) |
 | `src/db.rs` | `data\melora.db`, in exactly 2.x's tables |
 | `src/library.rs` | Scanning folders and grouping tracks into albums and DJs, with 2.x's rules |
-| `src/covers.rs` | Finding album covers and shrinking them on a worker thread |
+| `src/covers.rs` | Finding album covers and artist photos, shrinking them on a worker thread, and saving a new album cover or artist picture |
+| `src/tags.rs` | Writing edited tags into FLAC, Opus and MP3 files (only the fields that changed), with its tests |
+| `src/editing.rs` | Music's tag editor, and Change / Paste for album covers and artist pictures |
 | `src/player.rs` | The two libraries, the tab on screen, and what's playing |
 | `src/queue.rs` | The play order: in order or shuffled, and repeat |
 | `src/watch.rs` | Watching library folders for changes |
 | `src/radio.rs` | Stream titles and headers, pasted addresses, and .m3u station files |
-| `src/online.rs` | Finding pictures online: covers, DJ photos and station logos, with 2.x's cache |
+| `src/online.rs` | Finding pictures online: covers, DJ and artist photos and station logos, with 2.x's cache |
 | `src/logos.rs` | Fetching station logos and drawing them round |
 | `src/discord.rs` | "Listening to" on Discord |
-| `src/rows.rs` | The list's rows (headings and tracks), their positions, and keyboard steps |
-| `src/window.rs` | The dark title bar, hiding to the tray, the window's place, and one copy at a time (Windows) |
+| `src/rows.rs` | The list's rows (artist, album and disc headings, and tracks), their positions, and keyboard steps |
+| `src/window.rs` | The dark title bar, hiding to the tray, the window's place, one copy at a time, the Recycle Bin and pictures on the clipboard (Windows) |
 | `src/tray.rs` | The tray icon and its menu |
 | `src/log.rs` | The log in the data folder |
 | `src/update.rs` | The update check |

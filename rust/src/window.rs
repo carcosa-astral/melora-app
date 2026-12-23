@@ -1,5 +1,5 @@
-//! What Melora asks of the operating system's window: the dark title bar (as in 2.x), and hiding
-//! to and coming back from the tray. Windows only for now; elsewhere these do nothing.
+//! What Melora asks of the operating system's window: the dark title bar (as in 2.x), hiding to
+//! and coming back from the tray, the Recycle Bin and pictures on the clipboard. Windows only for now; elsewhere these do nothing.
 //! 3.0 uses solid colours only, so there's no Mica (see Design in rust/README.md).
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -92,6 +92,36 @@ pub fn show_requested() -> bool {
     win::show_requested()
 }
 
+/// Moves a file to the Recycle Bin. Where there's no Recycle Bin (some USB drives), Windows asks
+/// first whether to delete it for good. False if it's still there.
+pub fn recycle(path: &std::path::Path) -> bool {
+    win::recycle(path) && !path.exists()
+}
+
+/// A picture on the clipboard, as JPEG or PNG bytes: a picture file copied in Explorer, or a
+/// picture copied from a browser or an editor. None if there's none.
+pub fn clipboard_picture() -> Option<Vec<u8>> {
+    match win::clipboard()? {
+        Clip::File(path) => {
+            let ext = path.extension()?.to_string_lossy().to_lowercase();
+            ["jpg", "jpeg", "png"]
+                .contains(&ext.as_str())
+                .then(|| std::fs::read(&path).ok())
+                .flatten()
+        }
+        Clip::Png(bytes) => Some(bytes),
+        Clip::Dib(bytes) => crate::covers::dib_to_png(&bytes),
+    }
+}
+
+/// What the clipboard holds that could be a picture.
+pub enum Clip {
+    File(std::path::PathBuf),
+    Png(Vec<u8>),
+    /// A Windows bitmap (BITMAPINFOHEADER and its pixels).
+    Dib(Vec<u8>),
+}
+
 /// Brings the window back from the tray (or the taskbar) and to the front.
 pub fn show(window: &slint::Window) {
     if let Some(h) = hwnd(window) {
@@ -102,6 +132,7 @@ pub fn show(window: &slint::Window) {
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
 
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
     const SW_HIDE: i32 = 0;
@@ -394,6 +425,107 @@ mod win {
         unsafe { SetUnhandledExceptionFilter(crashed) };
     }
 
+    #[repr(C)]
+    struct FileOp {
+        hwnd: isize,
+        func: u32,
+        from: *const u16,
+        to: *const u16,
+        flags: u16,
+        aborted: i32,
+        mappings: *mut c_void,
+        title: *const u16,
+    }
+
+    #[link(name = "shell32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn SHFileOperationW(op: *mut FileOp) -> i32;
+        fn DragQueryFileW(drop: isize, index: u32, file: *mut u16, size: u32) -> u32;
+    }
+
+    #[link(name = "user32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn OpenClipboard(owner: isize) -> i32;
+        fn CloseClipboard() -> i32;
+        fn IsClipboardFormatAvailable(format: u32) -> i32;
+        fn GetClipboardData(format: u32) -> isize;
+        fn RegisterClipboardFormatW(name: *const u16) -> u32;
+    }
+
+    #[link(name = "kernel32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn GlobalLock(mem: isize) -> *const u8;
+        fn GlobalUnlock(mem: isize) -> i32;
+        fn GlobalSize(mem: isize) -> usize;
+    }
+
+    pub fn recycle(path: &std::path::Path) -> bool {
+        const FO_DELETE: u32 = 3;
+        // Silent, no "are you sure", to the Recycle Bin, but warn before deleting for good.
+        const FLAGS: u16 = 0x4 | 0x10 | 0x40 | 0x400 | 0x4000;
+        // A list of paths, each ended by a 0, and the list by another.
+        let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+        let mut op = FileOp {
+            hwnd: 0,
+            func: FO_DELETE,
+            from: from.as_ptr(),
+            to: std::ptr::null(),
+            flags: FLAGS,
+            aborted: 0,
+            mappings: std::ptr::null_mut(),
+            title: std::ptr::null(),
+        };
+        // SAFETY: `op` and the path it points to live through the call.
+        unsafe { SHFileOperationW(&mut op) == 0 && op.aborted == 0 }
+    }
+
+    /// The bytes of a clipboard format's memory block.
+    fn global_bytes(mem: isize) -> Option<Vec<u8>> {
+        if mem == 0 {
+            return None;
+        }
+        // SAFETY: the clipboard owns the block while it's open; it's copied out before closing.
+        unsafe {
+            let p = GlobalLock(mem);
+            if p.is_null() {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(p, GlobalSize(mem)).to_vec();
+            GlobalUnlock(mem);
+            Some(bytes)
+        }
+    }
+
+    pub fn clipboard() -> Option<super::Clip> {
+        const CF_DIB: u32 = 8;
+        const CF_HDROP: u32 = 15;
+        // SAFETY: plain clipboard calls; every path out of the open block closes it.
+        unsafe {
+            if OpenClipboard(0) == 0 {
+                return None;
+            }
+            let png = RegisterClipboardFormatW(wide("PNG").as_ptr());
+            let found = if IsClipboardFormatAvailable(CF_HDROP) != 0 {
+                let drop = GetClipboardData(CF_HDROP);
+                let mut name = [0u16; 1024];
+                let n = DragQueryFileW(drop, 0, name.as_mut_ptr(), name.len() as u32) as usize;
+                (n > 0).then(|| {
+                    super::Clip::File(std::path::PathBuf::from(String::from_utf16_lossy(
+                        &name[..n],
+                    )))
+                })
+            } else if png != 0 && IsClipboardFormatAvailable(png) != 0 {
+                global_bytes(GetClipboardData(png)).map(super::Clip::Png)
+            } else if IsClipboardFormatAvailable(CF_DIB) != 0 {
+                global_bytes(GetClipboardData(CF_DIB)).map(super::Clip::Dib)
+            } else {
+                None
+            };
+            CloseClipboard();
+            found
+        }
+    }
+
     pub fn show(hwnd: isize) {
         unsafe {
             // Restore a minimized window to how it was (maximized or not); otherwise just show it.
@@ -437,5 +569,11 @@ mod win {
     }
     pub fn tray_balloon(_: &str, _: u32, _: &str, _: &str) -> bool {
         false
+    }
+    pub fn recycle(_: &std::path::Path) -> bool {
+        false
+    }
+    pub fn clipboard() -> Option<super::Clip> {
+        None
     }
 }

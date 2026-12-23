@@ -34,6 +34,8 @@ pub struct TrackRow {
     pub album_artist: Option<String>,
     /// The album artist's sort name, when tagged ("Crosses" for "†††").
     pub album_artist_sort: Option<String>,
+    /// Tagged as part of a compilation (iTunes' and Picard's compilation flag).
+    pub compilation: bool,
     pub album: Option<String>,
     pub year: i32,
     pub track_no: i32,
@@ -69,7 +71,8 @@ const SCHEMA: &str = "
         track_no     INTEGER NOT NULL DEFAULT 0,
         disc_no      INTEGER NOT NULL DEFAULT 0,
         duration_ms  INTEGER NOT NULL DEFAULT 0,
-        album_artist_sort TEXT
+        album_artist_sort TEXT,
+        compilation  INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS stations (
         id   INTEGER PRIMARY KEY,
@@ -116,13 +119,19 @@ impl Db {
     pub fn open(file: &std::path::Path, base: &str) -> rusqlite::Result<Db> {
         let conn = Connection::open(file)?;
         conn.execute_batch(SCHEMA)?;
-        // A library scanned before sort names were kept: add the column (2.x ignores it) and
-        // forget the file times, so the next scan reads every file again and fills it in.
-        if conn
-            .execute("ALTER TABLE tracks ADD COLUMN album_artist_sort TEXT", [])
-            .is_ok()
-        {
-            conn.execute("UPDATE tracks SET mtime = 0", [])?;
+        // A library scanned before sort names (3.0.7) or the compilation flag (4.0) were kept: add
+        // the column (2.x ignores it) and forget the file times, so the next scan reads every file
+        // again and fills it in.
+        for column in [
+            "album_artist_sort TEXT",
+            "compilation INTEGER NOT NULL DEFAULT 0",
+        ] {
+            if conn
+                .execute(&format!("ALTER TABLE tracks ADD COLUMN {column}"), [])
+                .is_ok()
+            {
+                conn.execute("UPDATE tracks SET mtime = 0", [])?;
+            }
         }
         Ok(Db {
             conn,
@@ -172,7 +181,7 @@ impl Db {
 
     pub fn tracks(&self, kind: Kind) -> rusqlite::Result<Vec<TrackRow>> {
         let mut q = self.conn.prepare(
-            "SELECT path, mtime, title, artist, album_artist, album, year, track_no, disc_no, duration_ms, album_artist_sort
+            "SELECT path, mtime, title, artist, album_artist, album, year, track_no, disc_no, duration_ms, album_artist_sort, compilation
              FROM tracks WHERE library = ?1",
         )?;
         let rows = q.query_map([kind.key()], |r| {
@@ -188,6 +197,7 @@ impl Db {
                 disc_no: r.get(8)?,
                 duration_ms: r.get(9)?,
                 album_artist_sort: r.get(10)?,
+                compilation: r.get::<_, i64>(11)? != 0,
             })
         })?;
         rows.collect()
@@ -415,13 +425,14 @@ impl Db {
             let mut drop_case =
                 tx.prepare("DELETE FROM tracks WHERE path = ?1 COLLATE NOCASE AND path <> ?1")?;
             let mut upsert = tx.prepare(
-                "INSERT INTO tracks (library, path, mtime, title, artist, album_artist, album, year, track_no, disc_no, duration_ms, album_artist_sort)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                "INSERT INTO tracks (library, path, mtime, title, artist, album_artist, album, year, track_no, disc_no, duration_ms, album_artist_sort, compilation)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT (path) DO UPDATE SET
                      library = excluded.library, mtime = excluded.mtime, title = excluded.title,
                      artist = excluded.artist, album_artist = excluded.album_artist, album = excluded.album,
                      year = excluded.year, track_no = excluded.track_no, disc_no = excluded.disc_no,
-                     duration_ms = excluded.duration_ms, album_artist_sort = excluded.album_artist_sort",
+                     duration_ms = excluded.duration_ms, album_artist_sort = excluded.album_artist_sort,
+                     compilation = excluded.compilation",
             )?;
             for t in upserts {
                 drop_case.execute([&t.stored_path])?;
@@ -437,7 +448,8 @@ impl Db {
                     t.track_no,
                     t.disc_no,
                     t.duration_ms,
-                    t.album_artist_sort
+                    t.album_artist_sort,
+                    t.compilation as i64
                 ])?;
             }
             // Scoped to this library: a file that moved to the other library must survive this delete.
@@ -520,6 +532,7 @@ mod tests {
         drop(old);
         let d = Db::open(&file, r"C:\Melora").expect("open");
         assert_eq!(d.tracks(Kind::Music).expect("tracks")[0].mtime, 0);
+        assert!(!d.tracks(Kind::Music).expect("tracks")[0].compilation);
         drop(d);
         let _ = std::fs::remove_file(&file);
     }

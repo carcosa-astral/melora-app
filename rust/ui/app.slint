@@ -7,7 +7,7 @@ import { Theme } from "theme.slint";
 import { IconButton, TabButton, TextButton, ThinSlider } from "controls.slint";
 import { Row, TrackList } from "track_list.slint";
 import { Button } from "std-widgets.slint";
-import { Account, ConfirmPanel, FilterEditor, FilterRow, MenuItem, SettingsPanel, StationEditor } from "dialogs.slint";
+import { Account, ConfirmPanel, FilterEditor, FilterRow, MenuItem, SettingsPanel, StationEditor, TagEditor, TagField } from "dialogs.slint";
 
 export { Row, Account, FilterRow }
 
@@ -67,6 +67,17 @@ export component AppWindow inherits Window {
     in property <bool> editor-busy;
     in-out property <bool> confirm-open;
     in property <string> confirm-message;
+    in property <string> confirm-action: "Delete";
+    // Music: the tag editor (set by Rust).
+    in-out property <bool> tags-open;
+    in property <string> tags-heading;
+    in-out property <[TagField]> tags-fields;
+    in property <string> tags-note;
+    in property <bool> tags-error;
+    callback edit-tags(int);               // a track or album heading row
+    callback save-tags();
+    callback change-cover(int);
+    callback paste-cover(int);
     // Settings (filled in by Rust when it opens).
     in-out property <bool> settings-open;
     in property <[string]> music-folders;
@@ -102,6 +113,7 @@ export component AppWindow inherits Window {
     callback remove-filter(int);
     callback save-filters();
     property <int> menu-row: -1;
+    property <int> menu-kind;
     property <length> menu-x;
     property <length> menu-y;
 
@@ -185,6 +197,7 @@ export component AppWindow inherits Window {
     changed settings-open => { if (!settings-open) { list.focus(); } }
     changed editor-open => { if (!editor-open) { list.focus(); } }
     changed confirm-open => { if (!confirm-open) { list.focus(); } }
+    changed tags-open => { if (!tags-open) { list.focus(); } }
 
     // Keys the focused control doesn't use itself end up here.
     FocusScope {
@@ -403,13 +416,17 @@ export component AppWindow inherits Window {
                 move-selection(n) => { move-selection(n); }
                 activate(i) => { activate(i); }
                 typed(t) => { return typed(t); }
-                edit-row(i) => { if (tab == 2) { edit-station(i); } }
+                edit-row(i) => { if (tab == 2) { edit-station(i); } else if (tab == 0) { edit-tags(i); } }
                 delete-row(i) => { if (tab == 2) { delete-station(i); } }
-                row-menu(i, x, y) => {
+                row-menu(i, kind, x, y) => {
                     menu-row = i;
+                    menu-kind = kind;
                     menu-x = x;
                     menu-y = y;
-                    station-menu.show();
+                    if (kind == 5) { station-menu.show(); }
+                    if (kind == 2) { track-menu.show(); }
+                    if (kind == 0) { album-menu.show(); }
+                    if (kind == 6) { artist-menu.show(); }
                 }
             }
 
@@ -509,6 +526,90 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Right-click on a track in Music.
+    track-menu := PopupWindow {
+        x: menu-x;
+        y: menu-y;
+        Rectangle {
+            background: Theme.panel;
+            border-color: Theme.divider;
+            border-width: 1px;
+            border-radius: 6px;
+            VerticalLayout {
+                padding: 4px;
+                MenuItem {
+                    text: "Play";
+                    clicked => { activate(menu-row); }
+                }
+                MenuItem {
+                    text: "Edit tags…   (F2)";
+                    clicked => { edit-tags(menu-row); }
+                }
+            }
+        }
+    }
+
+    // Right-click on an album's heading in Music.
+    album-menu := PopupWindow {
+        x: menu-x;
+        y: menu-y;
+        Rectangle {
+            background: Theme.panel;
+            border-color: Theme.divider;
+            border-width: 1px;
+            border-radius: 6px;
+            VerticalLayout {
+                padding: 4px;
+                MenuItem {
+                    text: "Edit album tags…";
+                    clicked => { edit-tags(menu-row); }
+                }
+                MenuItem {
+                    text: "Change cover…";
+                    clicked => { change-cover(menu-row); }
+                }
+                MenuItem {
+                    text: "Paste cover";
+                    clicked => { paste-cover(menu-row); }
+                }
+            }
+        }
+    }
+
+    // Right-click on an artist's heading in Music: the same callbacks, which see it's an artist.
+    artist-menu := PopupWindow {
+        x: menu-x;
+        y: menu-y;
+        Rectangle {
+            background: Theme.panel;
+            border-color: Theme.divider;
+            border-width: 1px;
+            border-radius: 6px;
+            VerticalLayout {
+                padding: 4px;
+                MenuItem {
+                    text: "Change picture…";
+                    clicked => { change-cover(menu-row); }
+                }
+                MenuItem {
+                    text: "Paste picture";
+                    clicked => { paste-cover(menu-row); }
+                }
+            }
+        }
+    }
+
+    if tags-open: TagEditor {
+        width: root.width;
+        height: root.height;
+        heading: tags-heading;
+        fields <=> tags-fields;
+        note: tags-note;
+        note-is-error: tags-error;
+        save => { save-tags(); }
+        cancel => { tags-open = false; }
+    }
+
     if editor-open: StationEditor {
         width: root.width;
         height: root.height;
@@ -585,6 +686,7 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         message: confirm-message;
+        action: confirm-action;
         confirm => { confirm-delete(); }
         cancel => { confirm-open = false; }
     }

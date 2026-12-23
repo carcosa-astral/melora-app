@@ -272,6 +272,12 @@ impl Engine {
         lock(&self.feed).segments.first().map(|s| s.path.clone())
     }
 
+    /// True while `path` is being heard, is paused, or is already feeding the output. One only
+    /// lined up with `set_next` doesn't count: clearing it lets go of the file.
+    pub fn has_open(&self, path: &Path) -> bool {
+        lock(&self.feed).segments.iter().any(|s| s.path == path)
+    }
+
     pub fn is_loaded(&self) -> bool {
         self.stream != 0 && !matches!(self.pending, Some((_, Pending::Stop)))
     }
@@ -551,7 +557,9 @@ mod tests {
         );
         assert!(e.play(&a));
         assert!(e.set_next(Some(&b)));
+        assert!(e.has_open(&a) && !e.has_open(&b)); // lined up, not yet feeding
         assert!(eventually(&mut e, Engine::tick));
+        assert!(!e.has_open(&a));
         assert_eq!(e.playing_path(), Some(b));
         assert!((1.9..2.1).contains(&e.length()));
         assert!((0.0..1.0).contains(&e.position())); // counted from the second track's start
@@ -633,7 +641,8 @@ mod tests {
     #[test]
     fn fade_out_and_stop_counts_as_stopped_at_once() {
         let (dir, mut e) = (TempDir::new(), engine());
-        assert!(e.play(&dir.wav("a.wav", 5.0, 44_100, 2)));
+        let a = dir.wav("a.wav", 5.0, 44_100, 2);
+        assert!(e.play(&a));
         e.fade_out_and_stop();
         assert!(!e.is_loaded());
         assert!(!e.is_playing());
@@ -641,5 +650,6 @@ mod tests {
             e.tick();
             e.playing_path().is_none() // freed once faded
         }));
+        assert!(!e.has_open(&a));
     }
 }

@@ -1,8 +1,9 @@
-//! The library as list rows: a heading for each album (or DJ), a "Disc N" heading where an album
-//! has several discs, and its tracks. Kept apart from the UI so it can be tested without a window.
+//! The library as list rows: a heading for each artist (or the filter in use) and album (or DJ), a
+//! "Disc N" heading where an album has several discs, and its tracks. Kept apart from the UI so it
+//! can be tested without a window.
 
 use crate::db::Kind;
-use crate::library::{Library, Track, mix_date};
+use crate::library::{Library, Track, VARIOUS_ARTISTS, mix_date};
 
 /// Row heights in pixels; the Slint list draws each kind at exactly this height.
 pub const ALBUM_HEIGHT: f32 = 68.0;
@@ -11,6 +12,9 @@ pub const TRACK_HEIGHT: f32 = 32.0;
 /// Mixes: a heading per DJ with their round picture, then their mixes.
 pub const DJ_HEIGHT: f32 = 70.0;
 pub const DJ_PICTURE_SIZE: f32 = 44.0;
+/// Music: a heading per album artist with their round picture, as DJs have (or one for the filter
+/// in use, without a picture).
+pub const ARTIST_HEIGHT: f32 = DJ_HEIGHT;
 /// Radio: a row per station, with its logo.
 pub const STATION_HEIGHT: f32 = 56.0;
 pub const LOGO_SIZE: f32 = 36.0;
@@ -29,6 +33,9 @@ pub enum RowKind {
     Mix,
     /// Radio: a station (`track` is its index in the list of stations).
     Station,
+    /// Music: an album artist's heading (`album` is their first album), and the filter's heading.
+    Artist,
+    Filter,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,7 +82,7 @@ pub fn count(n: usize) -> String {
 }
 
 /// "3d 4h", "2h 5m" or "45m".
-fn total(ms: i64) -> String {
+pub fn total(ms: i64) -> String {
     let mins = ms / 60_000;
     let (d, h, m) = (mins / 1440, mins / 60 % 24, mins % 60);
     if d > 0 {
@@ -129,7 +136,44 @@ pub fn dj_summary(lib: &Library, mixes: &[&Track]) -> String {
     parts.join("  ·  ")
 }
 
-pub fn build(lib: &Library, kind: Kind) -> Vec<ListRow> {
+/// An artist's (or the filter's) heading line: "5 albums  ·  6h 3m  ·  1990–2003" (the years
+/// when the albums have them).
+pub fn artist_summary(lib: &Library, tracks: &[Track]) -> String {
+    let mut albums: Vec<usize> = tracks.iter().map(|t| t.album).collect();
+    albums.dedup();
+    let mut parts = vec![
+        if albums.len() == 1 {
+            "1 album".to_string()
+        } else {
+            format!("{} albums", count(albums.len()))
+        },
+        total(tracks.iter().map(|t| t.duration_ms).sum()),
+    ];
+    let years: Vec<i32> = albums
+        .iter()
+        .map(|&a| lib.albums[a].year)
+        .filter(|&y| y > 0)
+        .collect();
+    if let (Some(lo), Some(hi)) = (years.iter().min(), years.iter().max()) {
+        parts.push(if lo == hi {
+            lo.to_string()
+        } else {
+            format!("{lo}–{hi}")
+        });
+    }
+    parts.join("  ·  ")
+}
+
+/// The heading an album's artist goes under in All music: compilations all go under Various
+/// Artists, at the end.
+pub fn artist_heading(lib: &Library, album: usize) -> &str {
+    let a = &lib.albums[album];
+    if a.last { VARIOUS_ARTISTS } else { &a.artist }
+}
+
+/// Music: a heading per album artist (or, with a filter on, one for the filter, named
+/// `filter`), each album under it with its cover, and the album's tracks.
+pub fn build(lib: &Library, kind: Kind, filter: Option<&str>) -> Vec<ListRow> {
     match kind {
         Kind::Mixes => return build_mixes(lib),
         Kind::Radio => return Vec::new(), // see `build_stations`
@@ -145,27 +189,79 @@ pub fn build(lib: &Library, kind: Kind) -> Vec<ListRow> {
             RowKind::Track | RowKind::Mix => TRACK_HEIGHT,
             RowKind::Dj => DJ_HEIGHT,
             RowKind::Station => STATION_HEIGHT,
+            RowKind::Artist | RowKind::Filter => ARTIST_HEIGHT,
         };
-        if row.kind == RowKind::Album {
+        if matches!(row.kind, RowKind::Album | RowKind::Artist | RowKind::Filter) {
             // A short album above still needs room for its cover.
             y = f32::max(y, album_top + MIN_ALBUM_BLOCK);
+        }
+        if row.kind == RowKind::Album {
             album_top = y;
         }
         row.y = y;
         y += row.height;
         rows.push(row);
     };
-    let (mut album, mut disc) = (None, String::new());
+    let mut album_ms = vec![0i64; lib.albums.len()];
+    for t in &lib.tracks {
+        album_ms[t.album] += t.duration_ms;
+    }
+    if let Some(name) = filter.filter(|_| !lib.tracks.is_empty()) {
+        push(
+            &mut rows,
+            ListRow {
+                kind: RowKind::Filter,
+                title: name.to_string(),
+                subtitle: artist_summary(lib, &lib.tracks),
+                ..blank()
+            },
+        );
+    }
+    let (mut album, mut disc, mut heading) = (None, String::new(), None::<String>);
     for (i, t) in lib.tracks.iter().enumerate() {
         let a = &lib.albums[t.album];
+        if filter.is_none() {
+            let name = artist_heading(lib, t.album);
+            if heading
+                .as_deref()
+                .is_none_or(|h| !h.eq_ignore_ascii_case(name))
+            {
+                heading = Some(name.to_string());
+                let end = lib.tracks[i..]
+                    .iter()
+                    .position(|u| !artist_heading(lib, u.album).eq_ignore_ascii_case(name))
+                    .map_or(lib.tracks.len(), |n| i + n);
+                push(
+                    &mut rows,
+                    ListRow {
+                        kind: RowKind::Artist,
+                        title: name.to_string(),
+                        subtitle: artist_summary(lib, &lib.tracks[i..end]),
+                        album: Some(t.album),
+                        ..blank()
+                    },
+                );
+            }
+        }
         if album != Some(t.album) {
             album = Some(t.album);
             disc.clear();
-            let subtitle = if a.year > 0 {
-                format!("{}  ·  {}", a.artist, a.year)
-            } else {
-                a.artist.clone()
-            };
+            // Under the album's own artist: just the year and length; else the artist too.
+            let mut parts = Vec::new();
+            if heading
+                .as_deref()
+                .is_none_or(|h| !h.eq_ignore_ascii_case(&a.artist))
+            {
+                parts.push(a.artist.clone());
+            }
+            if a.year > 0 {
+                parts.push(a.year.to_string());
+            }
+            let ms = album_ms[t.album];
+            if ms > 0 {
+                parts.push(total(ms));
+            }
+            let subtitle = parts.join("  ·  ");
             push(
                 &mut rows,
                 ListRow {
@@ -398,10 +494,15 @@ pub fn heading_of(rows: &[ListRow], r: usize) -> usize {
 }
 
 /// Where to scroll to show row `r`, as 2.x does: its heading at the top when the heading and
-/// the row fit in the view, else the row a third of the way down.
+/// the row fit in the view (with the artist's heading too, for an artist's first album), else the
+/// row a third of the way down.
 pub fn scroll_showing(rows: &[ListRow], r: usize, height: f32) -> f32 {
     let Some(row) = rows.get(r) else { return 0.0 };
-    let top = rows[heading_of(rows, r)].y;
+    let mut h = heading_of(rows, r);
+    if h > 0 && matches!(rows[h - 1].kind, RowKind::Artist | RowKind::Filter) {
+        h -= 1;
+    }
+    let top = rows[h].y;
     if row.y + row.height - top <= height {
         top
     } else {
@@ -461,12 +562,13 @@ mod tests {
     }
 
     #[test]
-    fn headings_come_before_each_album_and_disc() {
-        let rows = build(&lib(), Kind::Music);
+    fn headings_come_before_each_artist_album_and_disc() {
+        let rows = build(&lib(), Kind::Music, None);
         let shape: Vec<(RowKind, &str)> = rows.iter().map(|r| (r.kind, r.title.as_str())).collect();
         assert_eq!(
             shape,
             [
+                (RowKind::Artist, "Ana"),
                 (RowKind::Album, "Alpha"),
                 (RowKind::Disc, "Disc 1"),
                 (RowKind::Track, "One"),
@@ -476,27 +578,88 @@ mod tests {
                 (RowKind::Track, "Solo"),
             ]
         );
-        assert_eq!(rows[0].subtitle, "Ana  ·  2001");
-        assert_eq!(rows[2].subtitle, ""); // same artist as the album
-        assert_eq!(rows[4].subtitle, "Ana feat. Ben");
+        assert_eq!(rows[0].subtitle, "2 albums  ·  9m  ·  2001");
+        assert_eq!(rows[1].subtitle, "2001  ·  6m"); // under its own artist: no name again
+        assert_eq!(rows[3].subtitle, ""); // same artist as the album
+        assert_eq!(rows[5].subtitle, "Ana feat. Ben");
         assert_eq!(
-            (rows[6].number.as_str(), rows[6].length.as_str()),
+            (rows[7].number.as_str(), rows[7].length.as_str()),
             ("03", "3:07")
         );
-        assert_eq!(rows[2].y, ALBUM_HEIGHT + DISC_HEIGHT);
+        assert_eq!(rows[3].y, ARTIST_HEIGHT + ALBUM_HEIGHT + DISC_HEIGHT);
+    }
+
+    #[test]
+    fn a_filter_gets_one_heading_and_albums_keep_their_artist() {
+        let rows = build(&lib(), Kind::Music, Some("Series"));
+        assert_eq!(
+            (rows[0].kind, rows[0].title.as_str(), rows[0].album),
+            (RowKind::Filter, "Series", None)
+        );
+        assert_eq!(rows[0].subtitle, "2 albums  ·  9m  ·  2001");
+        assert_eq!(rows[1].subtitle, "Ana  ·  2001  ·  6m");
+        assert_eq!(rows.iter().filter(|r| r.kind == RowKind::Artist).count(), 0);
+        assert!(build(&Library::default(), Kind::Music, Some("Series")).is_empty());
+    }
+
+    #[test]
+    fn compilations_go_under_various_artists_at_the_end() {
+        let row = |path: &str, album: &str, artist: &str, compilation: bool| TrackRow {
+            stored_path: path.into(),
+            title: Some("t".into()),
+            artist: Some(artist.into()),
+            album: Some(album.into()),
+            album_artist: Some(artist.into()),
+            compilation,
+            ..TrackRow::default()
+        };
+        let l = load(
+            &[
+                row(
+                    r"D:\M\GU\1.flac",
+                    "Global Underground 004: Oslo",
+                    "Paul Oakenfold",
+                    true,
+                ),
+                row(r"D:\M\Z\1.flac", "Zed's Album", "Zed", false),
+                row(r"D:\M\A\1.flac", "Ana's Album", "Ana", false),
+            ],
+            Kind::Music,
+            &[],
+            r"C:\Melora",
+        );
+        let rows = build(&l, Kind::Music, None);
+        let headings: Vec<(&str, &str)> = rows
+            .iter()
+            .filter(|r| r.kind == RowKind::Artist)
+            .map(|r| (r.title.as_str(), r.subtitle.as_str()))
+            .collect();
+        assert_eq!(
+            headings,
+            [
+                ("Ana", "1 album  ·  0m"),
+                ("Zed", "1 album  ·  0m"),
+                ("Various Artists", "1 album  ·  0m")
+            ]
+        );
+        let last = rows
+            .iter()
+            .rposition(|r| r.kind == RowKind::Album)
+            .expect("album");
+        assert_eq!(rows[last].subtitle, "Paul Oakenfold"); // not the heading's artist: named
     }
 
     #[test]
     fn stepping_skips_headings_and_stops_at_the_ends() {
-        let rows = build(&lib(), Kind::Music); // tracks at rows 2, 4 and 6
-        assert_eq!(step(&rows, None, 1), Some(2));
-        assert_eq!(step(&rows, Some(2), 1), Some(4));
-        assert_eq!(step(&rows, Some(4), 1), Some(6));
-        assert_eq!(step(&rows, Some(6), 1), Some(6));
-        assert_eq!(step(&rows, Some(6), -1), Some(4));
-        assert_eq!(step(&rows, Some(2), -5), Some(2));
-        assert_eq!(step(&rows, Some(2), 10), Some(6));
-        assert_eq!(step(&rows, Some(5), 1), Some(6)); // from a heading
+        let rows = build(&lib(), Kind::Music, None); // tracks at rows 3, 5 and 7
+        assert_eq!(step(&rows, None, 1), Some(3));
+        assert_eq!(step(&rows, Some(3), 1), Some(5));
+        assert_eq!(step(&rows, Some(5), 1), Some(7));
+        assert_eq!(step(&rows, Some(7), 1), Some(7));
+        assert_eq!(step(&rows, Some(7), -1), Some(5));
+        assert_eq!(step(&rows, Some(3), -5), Some(3));
+        assert_eq!(step(&rows, Some(3), 10), Some(7));
+        assert_eq!(step(&rows, Some(6), 1), Some(7)); // from a heading
         assert_eq!(step(&[], None, 1), None);
     }
 
@@ -504,26 +667,28 @@ mod tests {
     fn only_rows_in_view_and_a_few_spare() {
         let mut l = lib();
         let t = l.tracks[2].clone();
-        l.tracks = vec![t; 100]; // one album heading, then 100 tracks
-        let rows = build(&l, Kind::Music);
-        assert_eq!(in_view(&rows, 0.0, 200.0), 0..10); // the heading and 5 tracks start above 200 px, then 4 spare
+        l.tracks = vec![t; 100]; // one artist and album heading, then 100 tracks
+        let rows = build(&l, Kind::Music, None);
+        assert_eq!(in_view(&rows, 0.0, 200.0), 0..8); // two headings and 2 tracks start above 200 px, then 4 spare
         let r = in_view(&rows, 150.0, 100.0);
-        assert_eq!(r.start, 0); // the heading stays while its cover shows
+        assert_eq!(r.start, 0); // the headings stay while the cover shows
         let r = in_view(&rows, 1000.0, 100.0);
         assert!(rows[r.start + 4].y <= 1000.0 && rows[r.end - 5].y < 1100.0);
-        assert_eq!(in_view(&rows, 99_999.0, 100.0), 97..101);
+        assert_eq!(in_view(&rows, 99_999.0, 100.0), 98..102);
         assert_eq!(in_view(&[], 0.0, 100.0), 0..0);
     }
 
     #[test]
     fn scrolling_to_a_row_moves_as_little_as_possible() {
-        let rows = build(&lib(), Kind::Music); // Alpha 0-68, Disc 1 68-98, One 98-130, Disc 2 130-160, Two 160-192, Beta 196-264, Solo 264-296
-        assert_eq!(rows[5].y, MIN_ALBUM_BLOCK); // Alpha is short, so Beta waits for its cover
-        assert_eq!(total_height(&rows), 196.0 + MIN_ALBUM_BLOCK);
-        assert_eq!(scroll_to(&rows, 2, 0.0, 200.0), 0.0); // already in view
-        assert_eq!(scroll_to(&rows, 6, 0.0, 200.0), 96.0); // bottom edge lines up
-        assert_eq!(scroll_to(&rows, 2, 150.0, 200.0), 0.0); // up to an album's first track: its headings too
-        assert_eq!(scroll_to(&rows, 4, 180.0, 200.0), 130.0); // and to a disc's first track: its disc heading
+        // Ana 0-70, Alpha 70-138, Disc 1 138-168, One 168-200, Disc 2 200-230, Two 230-262,
+        // Beta 266-334, Solo 334-366
+        let rows = build(&lib(), Kind::Music, None);
+        assert_eq!(rows[6].y, ARTIST_HEIGHT + MIN_ALBUM_BLOCK); // Alpha is short, so Beta waits for its cover
+        assert_eq!(total_height(&rows), rows[6].y + MIN_ALBUM_BLOCK);
+        assert_eq!(scroll_to(&rows, 3, 0.0, 200.0), 0.0); // already in view
+        assert_eq!(scroll_to(&rows, 7, 0.0, 200.0), 166.0); // bottom edge lines up
+        assert_eq!(scroll_to(&rows, 3, 180.0, 200.0), 0.0); // up to an album's first track: its headings too
+        assert_eq!(scroll_to(&rows, 5, 240.0, 200.0), 200.0); // and to a disc's first track: its disc heading
     }
 
     #[test]
@@ -558,7 +723,7 @@ mod tests {
             &[r"D:\Mixes".into()],
             r"C:\Melora",
         );
-        let rows = build(&l, Kind::Mixes);
+        let rows = build(&l, Kind::Mixes, None);
         let shape: Vec<(RowKind, &str, &str)> = rows
             .iter()
             .map(|r| (r.kind, r.title.as_str(), r.subtitle.as_str()))
@@ -616,11 +781,11 @@ mod tests {
 
     #[test]
     fn showing_a_row_puts_its_heading_on_top_when_it_fits() {
-        let rows = build(&lib(), Kind::Music); // Alpha 0, Disc 1, One 98, Disc 2, Two 160, Beta 196, Solo 264
-        assert_eq!(heading_of(&rows, 4), 0);
-        assert_eq!(scroll_showing(&rows, 4, 400.0), 0.0); // Alpha's heading on top
-        assert_eq!(scroll_showing(&rows, 6, 400.0), 196.0); // Beta's
-        assert_eq!(scroll_showing(&rows, 4, 100.0), 160.0 - 100.0 / 3.0); // doesn't fit: a third down
+        let rows = build(&lib(), Kind::Music, None); // Ana 0, Alpha 70, Two 230, Beta 266, Solo 334
+        assert_eq!(heading_of(&rows, 5), 1);
+        assert_eq!(scroll_showing(&rows, 5, 400.0), 0.0); // the first album: Ana's heading on top too
+        assert_eq!(scroll_showing(&rows, 7, 400.0), 266.0); // Beta's
+        assert_eq!(scroll_showing(&rows, 5, 100.0), 230.0 - 100.0 / 3.0); // doesn't fit: a third down
     }
 
     #[test]

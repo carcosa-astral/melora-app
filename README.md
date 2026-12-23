@@ -4,7 +4,7 @@ A minimal, portable music player for Windows, in the spirit of foobar2000 with C
 
 Melora keeps three separate libraries:
 
-- **Music**: your albums, grouped with cover art.
+- **Music**: your albums, grouped by artist with cover art.
 - **Mixes**: long DJ sets and mixes, kept apart from albums.
 - **Radio**: internet streams you paste in and give a proper name before tuning in.
 
@@ -20,9 +20,12 @@ No playlists, no layout editing, no equalizer. Double-click a track and Melora p
 | Output | Follows Windows' default output device, e.g. when headphones are plugged in |
 | Shuffle | Every track plays once before any repeats, and the same artist or album never plays back-to-back |
 | Repeat | Off, all, one |
-| Library | Watched folders, rescanned automatically when files change. Albums with several discs get a heading per disc (from the disc tag, or `CD1`/`Disc 2` folders), and compilations without an album artist stay together as "Various Artists" |
-| Missing art | Albums and DJ folders without a picture of their own get one from the Cover Art Archive, iTunes or Deezer (DJ photos from Deezer), and stations get their logo from Radio Browser. Kept in `data\covers`; your music files and folders are never changed. Can be turned off in Settings |
-| Filters | The funnel on the Music tab shows only part of your music, like one album series, and only that plays, in order or shuffled. Each filter looks for text in one tag (album, album artist, artist or title) and puts its albums in order by the number in the album title, the year or the title. Make your own under Settings → Edit filters; Global Underground and Back to Mine come as examples |
+| Library | Watched folders, rescanned automatically when files change. Each album artist gets a heading with their photo, how many albums, the total length and the years they span; each album shows its year and length. Albums with several discs get a heading per disc (from the disc tag, or `CD1`/`Disc 2` folders), and compilations (no single album artist, a `[Various Artists]` folder, or tagged as a compilation) go together under Various Artists, at the end |
+| Tag editing | Right-click a track (or press F2) to change its title, artist, track and disc number; right-click an album's heading to change its album, album artist, sort name and year in all its files (after "Change 12 files?"). Only the fields you change are written; MP3s keep their ID3 version. A track that's playing or paused can't be edited (nor its album) until something else plays. Each change is written to the log, and a file that can't be written is named and left as it was |
+| Album covers | Right-click an album's heading: **Change cover…** picks a JPEG or PNG, **Paste cover** takes a picture you copied (a file in Explorer, or a picture from a browser or editor). It's saved as the album folder's cover file (replacing the one there, which goes to the Recycle Bin), never inside the music files, and the folder's picture always wins over one embedded in the files |
+| Artist pictures | Right-click an artist's heading: **Change picture…** or **Paste picture**, for an artist Deezer doesn't have or a photo you like better. It's saved as `artist.jpg` in the artist's own folder (Music\808 State\), or in Melora's `data\covers` when they don't have one, and always wins over Deezer's |
+| Missing art | Albums and DJ folders without a picture of their own get one from the Cover Art Archive, iTunes or Deezer (DJ photos from Deezer), and stations get their logo from Radio Browser. Artists get a photo from their own folder (`artist.jpg` or `folder.jpg` in `Music\Artist\`), else from Deezer, by exact name and looked up only once, the first time Melora sees them. Kept in `data\covers`; looking things up never changes your music files or folders (only tag editing and the cover menu do). Can be turned off in Settings |
+| Filters | The funnel on the Music tab shows only part of your music, like one album series, and only that plays, in order or shuffled. The list then has one heading, named after the filter, and each album names its artist. Each filter looks for text in one tag (album, album artist, artist or title) and puts its albums in order by the number in the album title, the year or the title. Make your own under Settings → Edit filters; Global Underground and Back to Mine come as examples |
 | Getting around | Type the first letters of an artist, DJ or station to jump to it (not a search: nothing is hidden); the same letter again steps to the next one. Click what's playing in the status bar, or press Ctrl+J, to jump back to it |
 | Mixes | Their own folders, grouped A–Z by DJ: the folder each mix sits in (`Mixes\DJ Name\...`), then by date, oldest first (a date in the title like "(2020-10-14)", or the year tag). Each DJ's heading shows how many mixes, their total length and the years they span. Double-click to play; shuffle works here too. A mixes folder inside a music folder only shows up in Mixes |
 | Radio | Paste an address (direct stream, `.pls`, `.m3u` or HLS `.m3u8`), check it, name it, save. Shows each station's logo, and what it's playing live with the song's cover (looked up on iTunes and Deezer; can be turned off). The ⋯ button next to Add station exports your stations to an `.m3u` file and imports them again (skipping ones you already have). MP3, AAC, Ogg Vorbis and Opus streams |
@@ -54,7 +57,7 @@ No playlists, no layout editing, no equalizer. Double-click a track and Melora p
 | `Ctrl` + `J` | Show the playing track or station in its list |
 | Letters | Jump to the artist (Music), DJ (Mixes) or station starting with them |
 | `Ctrl` + `Q` | Quit |
-| `F2` | Edit the selected station |
+| `F2` | Edit the selected track's tags (Music) or station (Radio) |
 | `Del` | Delete the selected station |
 
 On the Radio tab, Space stops and restarts the station rather than pausing it (a paused live stream just falls behind), and Next/Previous move between stations.

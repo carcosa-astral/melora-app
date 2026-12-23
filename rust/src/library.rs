@@ -12,7 +12,7 @@ use crate::paths::{from_stored, to_stored};
 
 /// The file types the library picks up (as in 2.x).
 const EXTENSIONS: [&str; 3] = ["flac", "opus", "mp3"];
-const UNKNOWN_ARTIST: &str = "Unknown Artist";
+pub const UNKNOWN_ARTIST: &str = "Unknown Artist";
 /// What an album is listed under when it has no album artist and its tracks have several artists.
 pub const VARIOUS_ARTISTS: &str = "Various Artists";
 
@@ -22,7 +22,8 @@ pub struct Album {
     pub title: String,
     pub artist: String,
     /// What albums are put in order by: the artist's sort name if tagged, else the artist, without
-    /// accents. Compilations (`last`) go after everyone else.
+    /// accents. Compilations (`last`: Various Artists, a Various Artists folder, or tagged as a
+    /// compilation) go after everyone else.
     pub sort_artist: String,
     pub last: bool,
     pub year: i32,
@@ -160,7 +161,9 @@ pub fn load(rows: &[TrackRow], kind: Kind, roots: &[String], base: &str) -> Libr
             .find_map(|m| clean(&m.row.album_artist_sort))
             .unwrap_or_else(|| artist.clone());
         let last = artist.eq_ignore_ascii_case(VARIOUS_ARTISTS)
-            || members.iter().any(|m| in_various_artists_folder(&m.folder));
+            || members
+                .iter()
+                .any(|m| m.row.compilation || in_various_artists_folder(&m.folder));
         let discs: HashSet<i32> = members.iter().map(|m| m.disc).filter(|&d| d > 0).collect();
         if discs.len() > 1 {
             multi_disc.insert(f.key.as_str());
@@ -372,6 +375,9 @@ fn read_tags(path: &Path, stored: String, mtime: i64) -> TrackRow {
         .get_string(ItemKey::AlbumArtistSortOrder)
         .map(str::to_string);
     row.album = tag.album().map(|s| s.into_owned());
+    row.compilation = tag
+        .get_string(ItemKey::FlagCompilation)
+        .is_some_and(|c| c.trim() == "1");
     row.track_no = tag.track().unwrap_or(0) as i32;
     row.disc_no = tag.disk().unwrap_or(0) as i32;
     row.year = [ItemKey::Year, ItemKey::RecordingDate]
