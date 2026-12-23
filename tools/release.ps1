@@ -20,7 +20,8 @@ $tag = "v$version"
 $zip = "dist/Melora-$version-win-x64.zip"
 
 # The changelog section for this version, minus its heading, becomes the release notes.
-$changelog = Get-Content CHANGELOG.md -Raw
+# Windows PowerShell reads a file without a BOM as ANSI, which garbles · and –.
+$changelog = Get-Content CHANGELOG.md -Raw -Encoding utf8
 $section = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)")
 if (-not $section.Success -or -not $section.Groups[1].Value.Trim()) {
     Fail "CHANGELOG.md has no entry for $version; add '## [$version] - $(Get-Date -Format yyyy-MM-dd)' with the changes"
@@ -63,7 +64,7 @@ $changes
 Full history: [CHANGELOG.md](https://github.com/carcosa-astral/melora-app/blob/main/CHANGELOG.md)
 "@
 $notesFile = New-TemporaryFile
-Set-Content $notesFile $notes -Encoding utf8
+[IO.File]::WriteAllText($notesFile, $notes)  # UTF-8 without a BOM, which gh would keep in the notes
 
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
 if ($DryRun) {
